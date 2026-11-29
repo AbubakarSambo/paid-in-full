@@ -52,7 +52,7 @@ export default function OnboardingPage() {
   }, [ws])
 
   const logo = useMutation({
-    mutationFn: workspaceShellApi.uploadLogo,
+    mutationFn: (file: File) => workspaceShellApi.uploadLogo(file),
     onSuccess: (w) => {
       setLogoUrl(w.logoUrl)
       toast.success('Logo uploaded')
