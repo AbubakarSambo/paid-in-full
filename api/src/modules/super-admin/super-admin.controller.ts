@@ -2,6 +2,7 @@ import { Body, Controller, Delete, Get, HttpCode, Param, Patch, Post, Query } fr
 import { ApiTags } from '@nestjs/swagger';
 import { Capability, CurrentUser, CurrentUserData, RequireCapability } from '../../common';
 import { SuperAdminService } from './super-admin.service';
+import { InsightsService } from './insights.service';
 import { DeleteClientDto, ListClientsDto, ManageClientDto, NewClientDto, TeamEmailDto } from './dto';
 
 /**
@@ -12,7 +13,17 @@ import { DeleteClientDto, ListClientsDto, ManageClientDto, NewClientDto, TeamEma
 @Controller('super-admin')
 @RequireCapability(Capability.CLIENT_SETUP)
 export class SuperAdminController {
-  constructor(private readonly superAdmin: SuperAdminService) {}
+  constructor(
+    private readonly superAdmin: SuperAdminService,
+    private readonly insights: InsightsService,
+  ) {}
+
+  /** Platform-wide usage, money trends and health. SUPER_ADMIN only. ?days=30 (1-365). */
+  @Get('insights')
+  @RequireCapability(Capability.SUPER_ADMIN)
+  insightsReport(@Query('days') days?: string) {
+    return this.insights.insights(Number(days) || 30);
+  }
 
   @Get('kpis')
   kpis(@CurrentUser() user: CurrentUserData) {
