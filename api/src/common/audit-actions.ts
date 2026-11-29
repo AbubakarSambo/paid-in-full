@@ -47,6 +47,9 @@ export const AUDIT_ACTIONS = {
   REQUISITION_RETURNED: 'requisition.returned',
   REQUISITION_REJECTED: 'requisition.rejected',
   REQUISITION_QUEUED: 'requisition.queued',
+  REQUISITION_ITEM_APPROVED: 'requisition.item_approved',
+  PROCUREMENT_APPROVER_SET: 'procurement.approver_set',
+  RECEIPT_SIGNED: 'requisition.receipt_signed',
   // Wallet
   WALLET_TOPUP_RECEIVED: 'wallet.topup_received',
   WALLET_TOPUPS_RECONCILED: 'wallet.topups_reconciled',

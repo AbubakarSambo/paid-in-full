@@ -14,6 +14,8 @@ export interface RequisitionAttachment {
 }
 
 export interface RequisitionRow {
+  /** Standard procurement only: progress of the role-based approvals for this line. */
+  approval?: import('@/lib/api/procurement').ApprovalState | null
   id: string
   reqRef: string | null
   date: string
