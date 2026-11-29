@@ -103,10 +103,10 @@ export interface UpdateWorkspacePayload {
 export const workspaceShellApi = {
   get: () => data(api.get<WorkspaceDetail>('/workspace')),
   update: (p: UpdateWorkspacePayload) => data(api.patch<WorkspaceDetail>('/workspace', p)),
-  uploadLogo: (file: File) => {
+  uploadLogo: (file: File, variant: 'light' | 'dark' = 'light') => {
     const fd = new FormData()
     fd.append('file', file)
-    return data(api.post<WorkspaceDetail>('/workspace/logo', fd))
+    return data(api.post<WorkspaceDetail>(`/workspace/logo${variant === 'dark' ? '?variant=dark' : ''}`, fd))
   },
 }
 

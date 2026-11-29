@@ -30,6 +30,7 @@ export interface SessionWorkspace {
   name: string
   slug: string
   logoUrl: string | null
+  logoDarkUrl?: string | null
   status: string
   role: WorkspaceRoleName | null
   isBiller: boolean
@@ -50,7 +51,7 @@ export interface TokenInfo {
   email?: string
   name: string | null
   needsName: boolean
-  workspace: { id: string; name: string; logoUrl: string | null } | null
+  workspace: { id: string; name: string; logoUrl: string | null; logoDarkUrl?: string | null } | null
   expiresAt: string
 }
 
@@ -66,6 +67,7 @@ export interface WorkspaceDetail {
   name: string
   slug: string
   logoUrl: string | null
+  logoDarkUrl?: string | null
   currency: string
   timezone: string
   industry: string | null
@@ -236,6 +238,7 @@ export interface ClientRow {
   name: string
   slug: string
   logoUrl: string | null
+  logoDarkUrl?: string | null
   status: WorkspaceStatusName
   tier: string | null
   billingDay: number | null

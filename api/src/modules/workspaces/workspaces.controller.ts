@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, Param, Patch, Post, UploadedFile, UseInterceptors } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, Patch, Post, Query, UploadedFile, UseInterceptors } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { ApiTags } from '@nestjs/swagger';
 import { WorkspacesService } from './workspaces.service';
@@ -31,8 +31,8 @@ export class WorkspacesController {
   @Post('logo')
   @RequireCapability(Capability.ADMIN)
   @UseInterceptors(FileInterceptor('file', { limits: { fileSize: 5 * 1024 * 1024 } }))
-  uploadLogo(@CurrentUser() user: CurrentUserData, @UploadedFile() file: UploadedImageFile) {
-    return this.workspacesService.uploadLogo(user.workspaceId, user, file);
+  uploadLogo(@CurrentUser() user: CurrentUserData, @UploadedFile() file: UploadedImageFile, @Query('variant') variant?: string) {
+    return this.workspacesService.uploadLogo(user.workspaceId, user, file, variant === 'dark' ? 'dark' : 'light');
   }
 
   /** Legacy alias of POST /users/invite. */
