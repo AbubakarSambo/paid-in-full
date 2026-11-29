@@ -13,6 +13,8 @@ import { StatusBadge } from '@/components/requisitions/shared'
 import { RequisitionForm } from '@/components/requisitions/RequisitionForm'
 import { RequisitionDetailModal } from '@/components/requisitions/RequisitionDetailModal'
 import { PushToQueueModal } from '@/components/requisitions/PushToQueueModal'
+import { ReceiptsPanel } from '@/components/requisitions/ReceiptsPanel'
+import { procurementApi, procurementKeys } from '@/lib/api/procurement'
 
 const FILTERS: { key: RequisitionFilter; label: string }[] = [
   { key: 'open', label: 'Open' },
@@ -27,6 +29,9 @@ const FILTERS: { key: RequisitionFilter; label: string }[] = [
 export default function RequisitionsPage() {
   const perms = usePermissions()
   const canRequest = perms.role !== null && perms.role.toUpperCase() !== 'VIEWER'
+  const [view, setView] = useState<'requests' | 'receipts'>('requests')
+  const { data: proc } = useQuery({ queryKey: procurementKeys.overview, queryFn: procurementApi.overview, staleTime: 300_000, retry: false })
+  const { data: receiptSummary } = useQuery({ queryKey: procurementKeys.summary, queryFn: procurementApi.summary, staleTime: 60_000, retry: false, enabled: proc?.mode === 'standard' })
   const [filter, setFilter] = useState<RequisitionFilter>('open')
   const [search, setSearch] = useState('')
   const [debounced, setDebounced] = useState('')
@@ -79,6 +84,21 @@ export default function RequisitionsPage() {
         </div>
       </div>
 
+      {proc?.mode === 'standard' && (
+        <div className="flex gap-2">
+          {(['requests', 'receipts'] as const).map((v) => (
+            <button
+              key={v}
+              onClick={() => setView(v)}
+              className={cn('h-9 rounded-full border px-4 text-xs font-semibold uppercase tracking-wider', view === v ? 'border-gold bg-gold/15 text-gold' : 'border-border text-text-dim hover:border-gold/40')}
+            >
+              {v === 'requests' ? 'Requests' : 'Receipts'}
+              {v === 'receipts' && !!receiptSummary?.outstandingCount && <span className="ml-1.5 tabular-nums opacity-80">{receiptSummary.outstandingCount}{receiptSummary.overdueCount ? ` · ${receiptSummary.overdueCount} overdue` : ''}</span>}
+            </button>
+          ))}
+        </div>
+      )}
+      {view === 'receipts' && proc?.mode === 'standard' ? <ReceiptsPanel /> : (<>
       <div className="flex flex-wrap items-center gap-2">
         {FILTERS.map((f) => (
           <button
@@ -194,6 +214,8 @@ export default function RequisitionsPage() {
           </div>
         )}
       </div>
+
+      </>)}
 
       <RequisitionForm open={formOpen} onClose={() => setFormOpen(false)} onSaved={(first) => first && (setFormOpen(false), setDetailId(first.id))} />
       <RequisitionDetailModal

@@ -15,6 +15,7 @@ import type { DescriptionIssue, RequisitionDetail } from '@/types/requisitions'
 import { Chip, Field, ModalFooter } from '@/components/queue/common'
 import { AiTidyInline, saveBlob } from '@/components/queue/helpers'
 import { IssuesList, StatusBadge } from './shared'
+import { ApprovalPanel } from './ApprovalPanel'
 
 const EDITABLE = ['DRAFT', 'SUBMITTED', 'RETURNED']
 
@@ -148,6 +149,9 @@ export function RequisitionDetailModal({
             <Row label="Reason">{r.reason}</Row>
             <Row label="Remarks">{r.remarks}</Row>
           </div>
+          {r.approval && (r.status === 'SUBMITTED' || r.status === 'PROCUREMENT_CLEARED' || r.approval.count > 0) && (
+            <ApprovalPanel requisitionId={r.id} approval={r.approval} status={r.status} />
+          )}
           {(r.reviewNote || r.rejectionReason) && (
             <div className="rounded-xl border border-border bg-surface2/60 p-3 text-sm">
               <div className="text-[10px] font-semibold uppercase tracking-wider text-text-muted">Review note</div>
@@ -256,7 +260,7 @@ export function RequisitionDetailModal({
               Return
             </Button>
           )}
-          {canProcure && s === 'SUBMITTED' && (
+          {canProcure && s === 'SUBMITTED' && !r.approval && (
             <Button size="sm" className="bg-green text-white" isLoading={act.isPending && act.variables === 'clear'} onClick={() => act.mutate('clear')}>
               Clear
             </Button>

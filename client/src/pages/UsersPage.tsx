@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { ApproverSettings } from '@/components/requisitions/ApproverSettings'
 import { toast } from 'sonner'
 import { Copy, Mail, MoreHorizontal, Pencil, Plus, Trash2, UserPlus } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -254,6 +255,11 @@ export default function UsersPage() {
         isDangerous
         isLoading={remove.isPending}
       />
+      {isAdmin && (
+        <ApproverSettings
+          members={members.filter((m) => m.status === 'active').map((m) => ({ userId: m.userId, name: m.displayName || `${m.firstName} ${m.lastName}`.trim() || m.email }))}
+        />
+      )}
       <Modal isOpen={!!resendLink} onClose={() => setResendLink(null)} title="Share the invite link">
         {resendLink && <InviteLinkBox url={resendLink} />}
         <div className="mt-4 flex justify-end">

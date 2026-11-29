@@ -29,6 +29,7 @@ import {
   vendorHasBankDetails,
 } from '../queue/queue-core';
 import { QueueAttachmentsService, UploadedFileLike } from '../queue/queue-attachments.service';
+import { ProcurementService } from './procurement.service';
 import {
   CreateRequisitionBundleDto,
   CreateRequisitionDto,
@@ -79,6 +80,7 @@ export class RequisitionsService {
     private readonly lineBuilder: QueueLineBuilder,
     private readonly notifier: NotifyBridge,
     private readonly attachments: QueueAttachmentsService,
+    private readonly procurement: ProcurementService,
   ) {}
 
   // ─── helpers ───────────────────────────────────────────────────────────
@@ -88,9 +90,13 @@ export class RequisitionsService {
     if (!enabled) throw new ForbiddenException('Requisitions module is disabled');
   }
 
-  /** Requesters (below procurement) only see their own requisitions. */
-  private ownOnly(user: CurrentUserData): boolean {
-    return !user.isPlatformAdmin && user.role === Role.REQUESTER;
+  /**
+   * Requesters (below procurement) only see their own requisitions, unless they were assigned an approval
+   * responsibility: those people must be able to read what is waiting for their decision.
+   */
+  private async ownOnly(user: CurrentUserData): Promise<boolean> {
+    if (user.isPlatformAdmin || user.role !== Role.REQUESTER) return false;
+    return !(await this.procurement.isAssignedApprover(user.workspaceId, user.id));
   }
 
   private isOwner(req: Pick<Requisition, 'requestedById'>, user: CurrentUserData) {
@@ -100,7 +106,7 @@ export class RequisitionsService {
   private async load(workspaceId: string, id: string, user: CurrentUserData) {
     const req = await this.prisma.requisition.findFirst({ where: { id, workspaceId }, include: DETAIL_INCLUDE });
     if (!req) throw new NotFoundException('Requisition not found');
-    if (this.ownOnly(user) && !this.isOwner(req, user)) throw new NotFoundException('Requisition not found');
+    if ((await this.ownOnly(user)) && !this.isOwner(req, user)) throw new NotFoundException('Requisition not found');
     return req;
   }
 
@@ -260,7 +266,7 @@ export class RequisitionsService {
     const { page = 1, limit = 20, filter = 'open', search } = query;
     const base: Prisma.RequisitionWhereInput = {
       workspaceId,
-      ...(this.ownOnly(user) && { requestedById: user.id }),
+      ...((await this.ownOnly(user)) && { requestedById: user.id }),
     };
     const q = search?.trim();
     if (q) {
@@ -297,13 +303,16 @@ export class RequisitionsService {
       }),
     );
 
-    return { ...paginate(items, total, page, limit), counts };
+    const approvals = await this.procurement.approvalState(workspaceId, items, user.id);
+    const withApproval = items.map((r) => ({ ...r, approval: approvals.get(r.id) ?? null }));
+    return { ...paginate(withApproval, total, page, limit), counts };
   }
 
   async findOne(user: CurrentUserData, id: string) {
     const req = await this.load(user.workspaceId, id, user);
     const attachments = await this.attachments.listByGroup(user.workspaceId, req.attachmentGroupId);
-    return { ...req, attachments };
+    const approval = (await this.procurement.approvalState(user.workspaceId, [req], user.id)).get(req.id) ?? null;
+    return { ...req, attachments, approval };
   }
 
   // ─── writes (requester) ────────────────────────────────────────────────
@@ -382,6 +391,12 @@ export class RequisitionsService {
     await this.assertEnabled(workspaceId);
     const existing = await this.load(workspaceId, id, user);
     this.assertCanEdit(existing, user);
+    if (existing.status === 'SUBMITTED' && (await this.procurement.isStandard(workspaceId))) {
+      const changesAmount =
+        (dto.units !== undefined && dto.units !== toNum(existing.units)) ||
+        (dto.unitAmount !== undefined && dto.unitAmount !== toNum(existing.unitAmount));
+      if (changesAmount) throw new ConflictException('Return this request before changing its quantity or amount');
+    }
 
     await this.prisma.$transaction(async (tx) => {
       const data = await this.resolveHeader(tx, workspaceId, dto, existing);
@@ -443,12 +458,26 @@ export class RequisitionsService {
     const issues = await this.submitIssues(workspaceId, targets);
     if (issues.length) this.throwIssues(issues);
 
+    // Standard procurement: a requester with overdue goods/work receipts cannot raise new requests.
+    const standard = await this.procurement.isStandard(workspaceId);
+    if (standard) {
+      for (const requesterId of new Set(targets.map((t) => t.requestedById))) {
+        await this.procurement.assertNoOverdueReceipts(workspaceId, requesterId);
+      }
+    }
+
     const now = new Date();
     await this.prisma.$transaction(async (tx) => {
       for (const r of targets) {
         await tx.requisition.update({
           where: { id: r.id },
-          data: { status: 'SUBMITTED', submittedAt: now, ...(dto.reviewNote !== undefined && { reviewNote: dto.reviewNote }) },
+          data: {
+            status: 'SUBMITTED',
+            submittedAt: now,
+            ...(dto.reviewNote !== undefined && { reviewNote: dto.reviewNote }),
+            // Each submission opens a new approval round; earlier approvals no longer count.
+            ...(standard && { approvalRound: r.approvalRound + 1, clearedAt: null, clearedById: null }),
+          },
         });
         await this.audit.recordTx(tx, workspaceId, user, AUDIT_ACTIONS.REQUISITION_SUBMITTED, r.reqRef ?? r.description, {
           requisitionId: r.id,
@@ -484,6 +513,13 @@ export class RequisitionsService {
       allowedFrom[action].includes(r.status),
     );
     if (!targets.length) throw new ConflictException(`A ${req.status.toLowerCase()} requisition can't be ${action === 'clear' ? 'cleared' : action + 'ed'}`);
+
+    if (action === 'clear' && (await this.procurement.isStandard(workspaceId))) {
+      for (const r of targets) {
+        if (r.requestedById === user.id) throw new ForbiddenException('You cannot approve your own request');
+        await this.procurement.assertApprovalComplete(workspaceId, r);
+      }
+    }
 
     const now = new Date();
     const auditAction = {
@@ -564,6 +600,17 @@ export class RequisitionsService {
 
   // ─── push to queue (accounts / approver) ───────────────────────────────
 
+  /** True unless standard procurement is on and the request still lacks approvals. */
+  private async hasApprovals(workspaceId: string, r: Requisition): Promise<boolean> {
+    try {
+      await this.procurement.assertApprovalComplete(workspaceId, r);
+      return true;
+    } catch (error) {
+      if (error instanceof ConflictException) return false;
+      throw error;
+    }
+  }
+
   async pushToQueue(user: CurrentUserData, dto: PushToQueueDto) {
     const { workspaceId } = user;
     await this.assertEnabled(workspaceId);
@@ -592,6 +639,7 @@ export class RequisitionsService {
       if (!r) errors.push({ requisitionId: l.requisitionId, error: 'Requisition not found' });
       else if (r.queueItem || r.status === 'QUEUED') errors.push({ requisitionId: r.id, error: 'Already pushed to the queue' });
       else if (r.status !== 'PROCUREMENT_CLEARED') errors.push({ requisitionId: r.id, error: `Must be cleared by procurement first (status ${r.status})` });
+      else if (!(await this.hasApprovals(workspaceId, r))) errors.push({ requisitionId: r.id, error: 'Needs its required responsibility approvals before it goes to the queue' });
       else if (!l.payCategoryId || !l.coaTagId) errors.push({ requisitionId: r.id, error: 'Payment category and COA are required' });
       else if (r.isNewVendor && (!r.vendorName?.trim() || !r.vendorAcctNo || !/^\d{10}$/.test(r.vendorAcctNo) || !(r.vendorBank || r.vendorBankCode))) {
         errors.push({ requisitionId: r.id, error: 'New vendor is missing a name, bank or 10-digit account number' });
