@@ -263,23 +263,25 @@ export function QueueLaneView(props: Props) {
 
   return (
     <section className="overflow-hidden rounded-2xl border border-border bg-card">
-      <header className="flex cursor-pointer items-center gap-3 px-4 py-3 hover:bg-surface2/40" onClick={onToggleCollapse}>
+      <header className="flex cursor-pointer flex-wrap items-center gap-x-3 gap-y-1.5 px-4 py-3 hover:bg-surface2/40" onClick={onToggleCollapse}>
         {collapsed ? <ChevronRight size={16} className="text-text-dim" /> : <ChevronDown size={16} className="text-text-dim" />}
         {canApprove && laneIds.length > 0 && (
           <Checkbox checked={allSel} indeterminate={someSel} onChange={(v) => onSelect(laneIds, v)} />
         )}
         <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: lane.color }} />
-        <span className="truncate text-sm font-bold uppercase tracking-wider">{lane.name}</span>
+        <span className="min-w-0 flex-1 truncate text-sm font-bold uppercase tracking-wider sm:flex-none">{lane.name}</span>
         <span className="rounded-full bg-surface2 px-2 py-0.5 text-[11px] font-semibold text-text-dim tabular-nums">{lane.itemCount}</span>
+        <span className="order-2 ml-auto text-base font-bold tabular-nums sm:order-last">{formatNaira(lane.total)}</span>
         {lane.overBudget && (
-          <Chip
-            tone="red"
-            title={`${lane.overBudget.coaTag} · ${formatNaira(lane.overBudget.spent)} of ${formatNaira(lane.overBudget.cap)} (${lane.overBudget.period}${lane.overBudget.costCenter ? ` · ${lane.overBudget.costCenter}` : ''})`}
-          >
-            {lane.overBudget.coaTag} · {lane.overBudget.pct}%
-          </Chip>
+          <span className="order-3 min-w-0 basis-full sm:order-none sm:basis-auto">
+            <Chip
+              tone="red"
+              title={`${lane.overBudget.coaTag} · ${formatNaira(lane.overBudget.spent)} of ${formatNaira(lane.overBudget.cap)} (${lane.overBudget.period}${lane.overBudget.costCenter ? ` · ${lane.overBudget.costCenter}` : ''})`}
+            >
+              {lane.overBudget.coaTag} · {lane.overBudget.pct}%
+            </Chip>
+          </span>
         )}
-        <span className="ml-auto text-base font-bold tabular-nums">{formatNaira(lane.total)}</span>
       </header>
       {!collapsed && (
         <div className="border-t border-border">
