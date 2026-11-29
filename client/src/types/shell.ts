@@ -312,3 +312,63 @@ export interface AutoDebitOverview {
     settledAt: string
   }>
 }
+
+// ─── Platform insights (SUPER_ADMIN) ───────────────────────────────────────
+
+export interface InsightMetric {
+  value: number
+  previous: number
+  /** null when the previous period was 0 and this one is not. */
+  changePct: number | null
+}
+
+export interface PlatformInsights {
+  range: { days: number; from: string; to: string; timezone: string }
+  headline: {
+    payoutVolume: InsightMetric
+    payoutCount: InsightMetric
+    whtRemitted: InsightMetric
+    topupVolume: InsightMetric
+    topupCount: InsightMetric
+    activeWorkspaces: InsightMetric
+    activeUsers: InsightMetric
+    failureRatePct: InsightMetric
+    newWorkspaces: InsightMetric
+    newUsers: InsightMetric
+    newVendors: InsightMetric
+  }
+  series: Array<{ day: string; payoutVolume: number; payoutCount: number; failed: number; topupVolume: number; topupCount: number; activeUsers: number }>
+  hours: Array<{ hour: number; payoutCount: number; payoutVolume: number }>
+  workspaces: Array<{
+    id: string
+    name: string
+    status: string
+    planTier: string
+    createdAt: string
+    members: number
+    activeUsers: number
+    payoutVolume: number
+    payoutCount: number
+    sharePct: number
+    topupVolume: number
+    failureRatePct: number
+    balance: number
+    lastActivityAt: string | null
+  }>
+  funnel: { created: number; approved: number; paid: number; cancelled: number; avgHoursToApprove: number | null; avgHoursToPay: number | null }
+  plans: { byStatus: Array<{ key: string; count: number }>; byPlanTier: Array<{ key: string; count: number }> }
+  health: {
+    stuckMinutes: number
+    stuckPayouts: Array<{ id: string; reference: string; amount: number; status: string; createdAt: string; workspace: string }>
+    unconfirmedFailures30d: number
+    recentFailures: Array<{ id: string; reference: string; amount: number; status: string; reason: string | null; payee: string | null; at: string; workspace: string }>
+    ledgerTotal: number
+    pendingLedgerEntries: number
+    negativeWallets: number
+    stuckTopups: number
+    clientErrors24h: number
+    dormantDays: number
+    dormantWorkspaces: Array<{ id: string; name: string; lastActivityAt: string | null }>
+  }
+  generatedAt: string
+}
