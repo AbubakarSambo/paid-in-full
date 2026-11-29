@@ -33,6 +33,7 @@ export class WorkspacesService {
         name: true,
         slug: true,
         logoUrl: true,
+        logoDarkUrl: true,
         currency: true,
         timezone: true,
         industry: true,
@@ -64,12 +65,15 @@ export class WorkspacesService {
   async update(id: string, actor: CurrentUserData, dto: UpdateWorkspaceDto) {
     const before = await this.prisma.workspace.findUnique({ where: { id } });
     if (!before) throw new NotFoundException('Workspace not found');
-    if (dto.logoUrl && !/^(https?:\/\/|data:image\/)/i.test(dto.logoUrl)) throw new BadRequestException('Logo must be an image URL.');
+    for (const u of [dto.logoUrl, dto.logoDarkUrl]) {
+      if (u && !/^(https?:\/\/|data:image\/)/i.test(u)) throw new BadRequestException('Logo must be an image URL.');
+    }
     if (dto.timezone) this.assertTimezone(dto.timezone);
 
     const data = {
       ...(dto.name !== undefined && { name: dto.name.trim() }),
       ...(dto.logoUrl !== undefined && { logoUrl: dto.logoUrl || null }),
+      ...(dto.logoDarkUrl !== undefined && { logoDarkUrl: dto.logoDarkUrl || null }),
       ...(dto.currency !== undefined && { currency: dto.currency }),
       ...(dto.timezone !== undefined && { timezone: dto.timezone }),
       ...(dto.industry !== undefined && { industry: dto.industry.trim() || null }),
@@ -80,7 +84,7 @@ export class WorkspacesService {
     if (Object.keys(data).length) {
       await this.prisma.workspace.update({ where: { id }, data });
       const changed = Object.fromEntries(
-        Object.entries(data).map(([k, v]) => [k, k === 'logoUrl' && typeof v === 'string' && v.startsWith('data:') ? '(uploaded image)' : v]),
+        Object.entries(data).map(([k, v]) => [k, (k === 'logoUrl' || k === 'logoDarkUrl') && typeof v === 'string' && v.startsWith('data:') ? '(uploaded image)' : v]),
       );
       await this.audit.record(id, actor, AUDIT_ACTIONS.CONFIG_UPDATED, 'workspace', changed);
     }
@@ -97,10 +101,11 @@ export class WorkspacesService {
     return this.findOne(id);
   }
 
-  async uploadLogo(id: string, actor: CurrentUserData, file: UploadedImageFile | undefined) {
+  async uploadLogo(id: string, actor: CurrentUserData, file: UploadedImageFile | undefined, variant: 'light' | 'dark' = 'light') {
     const url = await storeImage(file, { maxBytes: LOGO_MAX_BYTES, folder: 'logos', label: 'logo' });
-    await this.prisma.workspace.update({ where: { id }, data: { logoUrl: url } });
-    await this.audit.record(id, actor, AUDIT_ACTIONS.CONFIG_UPDATED, 'workspace', { logoUrl: '(uploaded image)' });
+    const field = variant === 'dark' ? 'logoDarkUrl' : 'logoUrl';
+    await this.prisma.workspace.update({ where: { id }, data: { [field]: url } });
+    await this.audit.record(id, actor, AUDIT_ACTIONS.CONFIG_UPDATED, 'workspace', { [field]: '(uploaded image)' });
     return this.findOne(id);
   }
 

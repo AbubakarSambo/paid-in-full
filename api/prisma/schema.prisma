@@ -219,6 +219,7 @@ model Workspace {
   name     String
   slug     String  @unique
   logoUrl  String? @map("logo_url")
+  logoDarkUrl String? @map("logo_dark_url") // shown instead of logoUrl in the dark theme
   currency String  @default("NGN")
   timezone String  @default("Africa/Lagos")
   industry String?

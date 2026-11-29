@@ -27,6 +27,11 @@ export class UpdateWorkspaceDto {
   @IsString()
   logoUrl?: string | null;
 
+  /** Optional logo shown in the dark theme. */
+  @IsOptional()
+  @IsString()
+  logoDarkUrl?: string | null;
+
   @IsOptional()
   @IsIn(WORKSPACE_CURRENCIES as unknown as string[])
   currency?: string;

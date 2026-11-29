@@ -10,6 +10,7 @@ import { Select } from '@/components/ui/select'
 import { Switch } from '@/components/ui/switch'
 import { ConfirmDialog, Modal } from '@/components/ui/dialog'
 import { membersApi, apiError } from '@/lib/api/shell'
+import { APPROVAL_ROLES, procurementApi, procurementKeys } from '@/lib/api/procurement'
 import { ROLE_BADGE_CLASS, ROLE_LABELS, ROLE_ORDER, usePermissions, type WorkspaceRole } from '@/lib/permissions'
 import { useAuthStore } from '@/stores/authStore'
 import { Chip, Dropdown, MenuItem } from '@/components/layout/Dropdown'
@@ -275,8 +276,12 @@ function InviteDialog({ open, onClose, onDone }: { open: boolean; onClose: () =>
   const [email, setEmail] = useState('')
   const [role, setRole] = useState<WorkspaceRoleName>('POSTER')
   const [isBiller, setIsBiller] = useState(false)
+  const [approval, setApproval] = useState<Record<string, 'off' | 'primary' | 'backup'>>({})
   const [link, setLink] = useState<string | null>(null)
+  const { data: proc } = useQuery({ queryKey: procurementKeys.overview, queryFn: procurementApi.overview, enabled: open })
+  const standard = proc?.mode === 'standard'
   const reset = () => {
+    setApproval({})
     setName('')
     setEmail('')
     setRole('POSTER')
@@ -288,7 +293,18 @@ function InviteDialog({ open, onClose, onDone }: { open: boolean; onClose: () =>
     onClose()
   }
   const invite = useMutation({
-    mutationFn: () => membersApi.invite({ name: name.trim(), email: email.trim(), role, isBiller }),
+    mutationFn: async () => {
+      const r = await membersApi.invite({ name: name.trim(), email: email.trim(), role, isBiller })
+      const on = standard ? APPROVAL_ROLES.map((x) => x.key).filter((k) => (approval[k] ?? 'off') !== 'off') : []
+      if (on.length) {
+        try {
+          await procurementApi.setApprover(r.userId, on, on.filter((k) => approval[k] === 'backup'))
+        } catch {
+          toast.warning('User invited, but the approval responsibilities could not be saved. Set them in Procurement approvals below.')
+        }
+      }
+      return r
+    },
     onSuccess: (r) => {
       onDone()
       if (r.emailSent) {
@@ -344,6 +360,26 @@ function InviteDialog({ open, onClose, onDone }: { open: boolean; onClose: () =>
           <label className="flex items-center gap-2.5 text-sm text-foreground">
             <Switch checked={isBiller} onChange={setIsBiller} label="Biller" /> Biller (invoicing access)
           </label>
+          {standard && (
+            <div className="space-y-2 rounded-xl border border-border p-3">
+              <div className="text-sm font-semibold">Procurement approval responsibilities</div>
+              {APPROVAL_ROLES.map((r) => (
+                <div key={r.key} className="flex items-center justify-between gap-3 text-sm">
+                  <span>{r.label}</span>
+                  <Select
+                    aria-label={r.label}
+                    className="w-40"
+                    value={approval[r.key] ?? 'off'}
+                    onChange={(e) => setApproval((a) => ({ ...a, [r.key]: e.target.value as 'off' | 'primary' | 'backup' }))}
+                  >
+                    <option value="off">Not assigned</option>
+                    <option value="primary">Primary</option>
+                    <option value="backup">Backup</option>
+                  </Select>
+                </div>
+              ))}
+            </div>
+          )}
           <div className="flex justify-end gap-3 pt-1">
             <Button type="button" variant="outline" onClick={close}>
               Cancel
