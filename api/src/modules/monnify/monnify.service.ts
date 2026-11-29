@@ -168,7 +168,15 @@ export class MonnifyService {
         ? await fetch(`${this.relayUrl.replace(/\/$/, '')}/forward`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', 'x-relay-secret': this.relaySharedSecret ?? '' },
-            body: JSON.stringify({ method, path, headers: extraHeaders, body, baseUrl: this.baseUrl }),
+            // The relay forwards `headers` verbatim and adds none of its own, so the JSON content type must travel
+            // with the body. Without it Monnify answers a bare 500 / code 99 (this is what rejected the first payouts).
+            body: JSON.stringify({
+              method,
+              path,
+              headers: { ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}), ...extraHeaders },
+              body,
+              baseUrl: this.baseUrl,
+            }),
             signal: AbortSignal.timeout(30_000),
           })
         : await fetch(`${this.baseUrl}${path}`, {
