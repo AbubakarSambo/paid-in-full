@@ -7,7 +7,6 @@ import { Header } from './Header'
 import { TabBar } from './TabBar'
 import { IdleTimeout } from './IdleTimeout'
 import { ProductTour, WhatsNewModal } from './TourAndWhatsNew'
-import { OnboardingChecklist } from './OnboardingChecklist'
 import { applySkin } from './shellStore'
 import { PageLoader } from './guards'
 
@@ -42,7 +41,6 @@ export function AppShell() {
       <Header />
       <TabBar />
       <main className="mx-auto max-w-[1400px] px-4 py-5 md:px-6 md:py-6">
-        <OnboardingChecklist />
         <Suspense fallback={<PageLoader />}>
           <Outlet key={location.pathname.split('/')[2]} />
         </Suspense>

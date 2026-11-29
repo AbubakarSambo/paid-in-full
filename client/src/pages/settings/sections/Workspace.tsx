@@ -35,7 +35,7 @@ export default function Workspace() {
 
   const onSaved = (w: WorkspaceDetail) => {
     qc.setQueryData(['workspace'], w)
-    updateWorkspace({ name: w.name, logoUrl: w.logoUrl })
+    updateWorkspace({ name: w.name, logoUrl: w.logoUrl, logoDarkUrl: w.logoDarkUrl ?? null })
   }
 
   const save = useMutation({
@@ -47,7 +47,7 @@ export default function Workspace() {
     onError: (e) => toast.error(apiError(e).message),
   })
   const logo = useMutation({
-    mutationFn: workspaceShellApi.uploadLogo,
+    mutationFn: ({ file, variant }: { file: File; variant: 'light' | 'dark' }) => workspaceShellApi.uploadLogo(file, variant),
     onSuccess: (w) => {
       onSaved(w)
       toast.success('Logo updated')
@@ -80,39 +80,47 @@ export default function Workspace() {
           }}
         >
           <fieldset disabled={!isAdmin} className="space-y-4">
-            <div className="flex items-center gap-4">
-              {ws?.logoUrl ? (
-                <img src={ws.logoUrl} alt="" className="h-16 w-16 rounded-2xl border border-border object-cover" />
-              ) : (
-                <div className="flex h-16 w-16 items-center justify-center rounded-2xl border border-dashed border-border text-text-muted">
-                  <ImagePlus size={20} />
-                </div>
-              )}
-              {isAdmin && (
-                <div className="flex flex-wrap items-center gap-2">
-                  <label className="inline-flex h-9 cursor-pointer items-center rounded-lg border border-border px-3 text-xs font-semibold text-foreground hover:border-gold/40">
-                    {logo.isPending ? 'Uploading…' : ws?.logoUrl ? 'Change logo' : 'Upload logo'}
-                    <input
-                      type="file"
-                      accept="image/*"
-                      className="hidden"
-                      onChange={(e) => {
-                        const f = e.target.files?.[0]
-                        e.target.value = ''
-                        if (!f) return
-                        if (f.size > LOGO_MAX) return toast.error('Logo must be 2 MB or smaller.')
-                        logo.mutate(f)
-                      }}
-                    />
-                  </label>
-                  {ws?.logoUrl && (
-                    <Button type="button" size="sm" variant="ghost" onClick={() => save.mutate({ logoUrl: null })}>
-                      Remove
-                    </Button>
-                  )}
-                  <p className="w-full text-xs text-text-muted">Max 2 MB.</p>
-                </div>
-              )}
+            <div className="grid gap-4 sm:grid-cols-2">
+              {(['light', 'dark'] as const).map((variant) => {
+                const url = variant === 'dark' ? ws?.logoDarkUrl : ws?.logoUrl
+                return (
+                  <div key={variant} className="flex items-center gap-4">
+                    {url ? (
+                      <img src={url} alt="" className={`h-16 w-16 rounded-2xl border border-border object-cover ${variant === 'dark' ? 'bg-black' : 'bg-white'}`} />
+                    ) : (
+                      <div className="flex h-16 w-16 items-center justify-center rounded-2xl border border-dashed border-border text-text-muted">
+                        <ImagePlus size={20} />
+                      </div>
+                    )}
+                    {isAdmin && (
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="w-full text-xs font-semibold text-foreground">{variant === 'dark' ? 'Dark theme logo' : 'Logo (light theme)'}</span>
+                        <label className="inline-flex h-9 cursor-pointer items-center rounded-lg border border-border px-3 text-xs font-semibold text-foreground hover:border-gold/40">
+                          {logo.isPending ? 'Uploading…' : url ? 'Change' : 'Upload'}
+                          <input
+                            type="file"
+                            accept="image/*"
+                            className="hidden"
+                            onChange={(e) => {
+                              const f = e.target.files?.[0]
+                              e.target.value = ''
+                              if (!f) return
+                              if (f.size > LOGO_MAX) return toast.error('Logo must be 2 MB or smaller.')
+                              logo.mutate({ file: f, variant })
+                            }}
+                          />
+                        </label>
+                        {url && (
+                          <Button type="button" size="sm" variant="ghost" onClick={() => save.mutate(variant === 'dark' ? { logoDarkUrl: null } : { logoUrl: null })}>
+                            Remove
+                          </Button>
+                        )}
+                        <p className="w-full text-xs text-text-muted">{variant === 'dark' ? 'Optional. Used in dark mode; falls back to the main logo.' : 'Max 2 MB.'}</p>
+                      </div>
+                    )}
+                  </div>
+                )
+              })}
             </div>
             <div className="grid gap-4 sm:grid-cols-2">
               <div className="space-y-2">

@@ -74,6 +74,8 @@ export function Header() {
 
 function WorkspaceSwitcher() {
   const { user, workspace, workspaces, switchWorkspace, logout } = useAuthStore()
+  const theme = useShellUi((s) => s.theme)
+  const logoSrc = (theme === 'dark' && workspace?.logoDarkUrl) || workspace?.logoUrl
   const navigate = useNavigate()
   const tagline = useMemo(() => TAGLINES[Math.floor(Math.random() * TAGLINES.length)], [])
   const [createOpen, setCreateOpen] = useState(false)
@@ -107,8 +109,8 @@ function WorkspaceSwitcher() {
         className="w-72"
         trigger={(open) => (
           <button type="button" className="flex min-w-0 items-center gap-2.5 rounded-xl px-1 py-1 text-left hover:bg-surface2">
-            {workspace?.logoUrl ? (
-              <img src={workspace.logoUrl} alt="" className="h-9 w-9 shrink-0 rounded-xl object-cover" />
+            {logoSrc ? (
+              <img src={logoSrc} alt="" className="h-9 w-9 shrink-0 rounded-xl object-cover" />
             ) : (
               <Logo />
             )}

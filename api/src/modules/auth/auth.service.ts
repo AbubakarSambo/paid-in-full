@@ -105,18 +105,18 @@ export class AuthService {
 
     const memberships = await this.prisma.workspaceMember.findMany({
       where: { userId, isActive: true },
-      include: { workspace: { select: { id: true, name: true, slug: true, logoUrl: true, status: true } } },
+      include: { workspace: { select: { id: true, name: true, slug: true, logoUrl: true, logoDarkUrl: true, status: true } } },
       orderBy: [{ joinedAt: { sort: 'asc', nulls: 'last' } }, { invitedAt: 'asc' }],
     });
 
     let current = workspaceId ? memberships.find((m) => m.workspaceId === workspaceId) : memberships[0];
-    let workspace: { id: string; name: string; slug: string; logoUrl: string | null; status: string } | null = current?.workspace ?? null;
+    let workspace: { id: string; name: string; slug: string; logoUrl: string | null; logoDarkUrl: string | null; status: string } | null = current?.workspace ?? null;
 
     if (workspaceId && !current) {
       if (!opts.allowNonMember) throw new ForbiddenException('You are not a member of this workspace.');
       workspace = await this.prisma.workspace.findUnique({
         where: { id: workspaceId },
-        select: { id: true, name: true, slug: true, logoUrl: true, status: true },
+        select: { id: true, name: true, slug: true, logoUrl: true, logoDarkUrl: true, status: true },
       });
       if (!workspace) throw new NotFoundException('Workspace not found');
     }
@@ -387,7 +387,7 @@ export class AuthService {
     const row = await this.findLiveToken(token, ['INVITE', 'PASSWORD_RESET']);
     const user = await this.prisma.user.findUnique({ where: { id: row.userId }, select: { email: true, firstName: true, lastName: true, hasPassword: true } });
     const workspace = row.workspaceId
-      ? await this.prisma.workspace.findUnique({ where: { id: row.workspaceId }, select: { id: true, name: true, logoUrl: true } })
+      ? await this.prisma.workspace.findUnique({ where: { id: row.workspaceId }, select: { id: true, name: true, logoUrl: true, logoDarkUrl: true } })
       : null;
     return {
       type: row.type,
@@ -443,7 +443,7 @@ export class AuthService {
   async listMyWorkspaces(userId: string, currentWorkspaceId?: string) {
     const memberships = await this.prisma.workspaceMember.findMany({
       where: { userId, isActive: true },
-      include: { workspace: { select: { id: true, name: true, slug: true, logoUrl: true, status: true } } },
+      include: { workspace: { select: { id: true, name: true, slug: true, logoUrl: true, logoDarkUrl: true, status: true } } },
       orderBy: { invitedAt: 'asc' },
     });
     return memberships.map((m) => ({
