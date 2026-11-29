@@ -3,6 +3,8 @@ import { NavLink, useLocation } from 'react-router-dom'
 import { BarChart3, Building2, FileText, Layers, ListChecks, Package, PiggyBank, Receipt, Settings, Users, type LucideIcon } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { usePermissions } from '@/lib/permissions'
+import { useQuery } from '@tanstack/react-query'
+import { procurementApi, procurementKeys } from '@/lib/api/procurement'
 import { useWorkspaceConfig } from './hooks'
 
 export interface TabDef {
@@ -38,6 +40,8 @@ export function TabBar() {
   const tabs = useVisibleTabs()
   const location = useLocation()
   const scroller = useRef<HTMLDivElement>(null)
+  // Standard procurement: receipts still waiting for signatures (the endpoint answers 0 in Simple mode).
+  const { data: receipts } = useQuery({ queryKey: procurementKeys.summary, queryFn: procurementApi.summary, staleTime: 60_000, retry: false })
 
   // Keep the active tab in view on narrow screens.
   useEffect(() => {
@@ -63,6 +67,14 @@ export function TabBar() {
           >
             <Icon size={16} />
             {label}
+            {path === 'requisitions' && !!receipts?.outstandingCount && (
+              <span
+                title={`${receipts.outstandingCount} receipt(s) waiting for signatures${receipts.overdueCount ? `, ${receipts.overdueCount} overdue` : ''}`}
+                className={cn('rounded-full px-1.5 text-[10px] font-bold tabular-nums', receipts.overdueCount ? 'bg-red/15 text-red' : 'bg-gold/15 text-gold')}
+              >
+                {receipts.outstandingCount > 99 ? '99+' : receipts.outstandingCount}
+              </span>
+            )}
           </NavLink>
         ))}
       </div>

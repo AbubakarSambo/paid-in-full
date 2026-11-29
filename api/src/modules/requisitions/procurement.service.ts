@@ -326,7 +326,11 @@ export class ProcurementService {
         },
       };
     });
+    // Payments before the rollout are listed but never counted in the navigation badge.
+    const recent = all.filter((r) => r.paidAt && r.paidAt >= RECEIPT_BLOCK_ROLLOUT_AT);
     const counts = {
+      recentOutstanding: recent.filter((r) => r.stage !== 'received').length,
+      recentOverdue: recent.filter((r) => r.overdue).length,
       outstanding: all.filter((r) => r.stage !== 'received').length,
       overdue: all.filter((r) => r.overdue).length,
       received: all.filter((r) => r.stage === 'received').length,
@@ -343,7 +347,7 @@ export class ProcurementService {
   async pendingSummary(user: CurrentUserData) {
     if (!(await this.isStandard(user.workspaceId))) return { outstandingCount: 0, overdueCount: 0 };
     const r = await this.listReceipts(user, { filter: 'pending' });
-    return { outstandingCount: r.counts.outstanding, overdueCount: r.counts.overdue };
+    return { outstandingCount: r.counts.recentOutstanding, overdueCount: r.counts.recentOverdue };
   }
 
   async signReceipt(user: CurrentUserData, requisitionId: string, input: SignReceiptInput) {
