@@ -90,6 +90,7 @@ export const membersApi = {
 export interface UpdateWorkspacePayload {
   name?: string
   logoUrl?: string | null
+  logoDarkUrl?: string | null
   currency?: string
   timezone?: string
   industry?: string
