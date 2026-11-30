@@ -257,7 +257,7 @@ export class MonnifyService {
 
     const result = await this.authedRequest<{
       responseBody: { accountNumber: string; accountName: string; bankCode: string };
-    }>(`/api/v1/disbursements/account/validate?accountNumber=${accountNumber}&bankCode=${bankCode}`, 'GET');
+    }>(`/api/v2/disbursements/account/validate?accountNumber=${accountNumber}&bankCode=${bankCode}`, 'GET');
 
     return {
       accountNumber: result.responseBody.accountNumber,

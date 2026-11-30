@@ -74,8 +74,18 @@ export function BundleModal({
   const filled = rows.filter((r) => r.vendor || r.description.trim() || Number(r.unitAmount) > 0)
   const total = filled.reduce((s, r) => s + rowTotal(r), 0)
 
-  const rowsValid =
-    filled.length > 0 && filled.every((r) => r.vendor && vendorHasBank(r.vendor) && r.description.trim() && Number(r.unitAmount) > 0 && Number(r.units) > 0)
+  // What each started row still lacks, shown beside the disabled button.
+  const rowProblems = rows.flatMap((r, i) => {
+    if (!filled.includes(r)) return []
+    const missing = [
+      !r.vendor ? 'a vendor' : !vendorHasBank(r.vendor) && 'vendor bank details',
+      !r.description.trim() && 'a description',
+      !(Number(r.units) > 0) && 'a quantity',
+      !(Number(r.unitAmount) > 0) && 'a price',
+    ].filter(Boolean)
+    return missing.length ? [`Row ${i + 1} needs ${missing.join(', ')}`] : []
+  })
+  const rowsValid = filled.length > 0 && rowProblems.length === 0
   const headerValid = addMode || (label.trim() && cat.payCategoryId && cat.coaTagId && (!buRequired || (bu.costCenterId && bu.locationId)))
 
   const items = (): BundleSubItemPayload[] =>
@@ -160,12 +170,10 @@ export function BundleModal({
                   <div className="col-span-2 md:col-span-3">
                     <VendorPicker value={r.vendor?.id} blockNoBank onChange={(v) => setRow(r.key, { vendor: v })} placeholder="Vendor…" />
                   </div>
-                  <Input
-                    className="col-span-2 md:col-span-3"
-                    placeholder="Description"
-                    value={r.description}
-                    onChange={(e) => setRow(r.key, { description: e.target.value })}
-                  />
+                  {/* Input renders its own wrapper, so the grid span has to sit on a div around it. */}
+                  <div className="col-span-2 md:col-span-3">
+                    <Input placeholder="Description" value={r.description} onChange={(e) => setRow(r.key, { description: e.target.value })} />
+                  </div>
                   <div className="col-span-2 md:col-span-2">
                     <StockSelect
                       onPick={(s) =>
@@ -173,18 +181,22 @@ export function BundleModal({
                       }
                     />
                   </div>
-                  <Input className="md:col-span-1" type="number" step="any" placeholder="Qty" value={r.units} onChange={(e) => setRow(r.key, { units: e.target.value })} />
+                  <div className="md:col-span-1">
+                    <Input className="px-2" type="number" step="any" placeholder="Qty" value={r.units} onChange={(e) => setRow(r.key, { units: e.target.value })} />
+                  </div>
                   <div className="md:col-span-1">
                     <UnitNameSelect value={r.unitName} onChange={(u) => setRow(r.key, { unitName: u })} />
                   </div>
-                  <Input
-                    className="md:col-span-1"
-                    type="number"
-                    step="any"
-                    placeholder="Price"
-                    value={r.unitAmount}
-                    onChange={(e) => setRow(r.key, { unitAmount: e.target.value })}
-                  />
+                  <div className="md:col-span-1">
+                    <Input
+                      className="px-2"
+                      type="number"
+                      step="any"
+                      placeholder="Price"
+                      value={r.unitAmount}
+                      onChange={(e) => setRow(r.key, { unitAmount: e.target.value })}
+                    />
+                  </div>
                   <div className="flex items-center justify-end gap-1 md:col-span-1">
                     <span className="text-sm font-semibold tabular-nums">{formatNaira(rowTotal(r))}</span>
                     {rows.length > 1 && (
@@ -211,6 +223,7 @@ export function BundleModal({
           )}
         </div>
         <ModalFooter>
+          {rowProblems.length > 0 && <span className="mr-auto text-[11px] text-orange">{rowProblems.join(' · ')}</span>}
           <Button variant="outline" size="sm" onClick={onClose}>
             Cancel
           </Button>
