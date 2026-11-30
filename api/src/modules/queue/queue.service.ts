@@ -52,7 +52,7 @@ const ITEM_LIST_INCLUDE = {
   costCenter: { select: { id: true, name: true, code: true } },
   location: { select: { id: true, name: true, isGeneral: true } },
   requisition: { select: { id: true, reqRef: true, requesterName: true } },
-  _count: { select: { comments: true, attachments: true } },
+  _count: { select: { comments: true } },
 } satisfies Prisma.QueueItemInclude;
 
 type ListItem = Prisma.QueueItemGetPayload<{ include: typeof ITEM_LIST_INCLUDE }>;
@@ -149,7 +149,8 @@ export class QueueService {
       this.prisma.queueItem.findMany({
         where: { workspaceId, status: 'PENDING' },
         include: ITEM_LIST_INCLUDE,
-        orderBy: [{ isUrgent: 'desc' }, { date: 'asc' }, { createdAt: 'asc' }],
+        // Newest first (urgent pinned), by when the line was queued, not its transaction date.
+        orderBy: [{ isUrgent: 'desc' }, { createdAt: 'desc' }],
       }),
       this.prisma.queueItem.count({ where: { workspaceId, status: 'REJECTED' } }),
     ]);
@@ -187,6 +188,17 @@ export class QueueService {
       }
     }
 
+    // Files hang off the attachment group: ones added on a requisition never get a queueItemId.
+    const groupIds = [...new Set(visible.map((i) => i.attachmentGroupId).filter((x): x is string => !!x))];
+    const grouped = groupIds.length
+      ? await this.prisma.queueItemAttachment.groupBy({
+          by: ['attachmentGroupId'],
+          where: { workspaceId, attachmentGroupId: { in: groupIds } },
+          _count: { _all: true },
+        })
+      : [];
+    const attachmentCounts = new Map(grouped.map((g) => [g.attachmentGroupId, g._count._all]));
+
     const mapItem = (i: ListItem) => ({
       id: i.id,
       shortId: i.id.slice(0, 8).toUpperCase(),
@@ -217,7 +229,7 @@ export class QueueService {
       noTinPhone: !hasVendorTinAndPhone(i.vendor),
       noBankDetails: !i.vendor.bankAccountNumber,
       commentCount: i._count.comments,
-      attachmentCount: i._count.attachments,
+      attachmentCount: (i.attachmentGroupId && attachmentCounts.get(i.attachmentGroupId)) || 0,
       createdAt: i.createdAt,
     });
 
@@ -610,6 +622,8 @@ export class QueueService {
     if (dto.whtRateOverride !== undefined) this.assertWhtPermission(user, dto.whtRateOverride);
     const bundleId = randomUUID();
     const label = dto.bundleLabel.trim();
+    // One group for the whole bundle, so an attached invoice shows on every sub-item.
+    const attachmentGroupId = randomUUID();
     const inputs: QueueLineInput[] = dto.items.map((it) => ({
       date: dto.date,
       vendorId: it.vendorId,
@@ -626,6 +640,7 @@ export class QueueService {
       whtRateOverride: dto.whtRateOverride,
       bundleId,
       bundleLabel: label,
+      attachmentGroupId,
     }));
     const { built, errors } = await this.buildMany(user, inputs);
     if (errors.length) {
@@ -657,6 +672,13 @@ export class QueueService {
   /** New sub-items inherit the bundle's date, category, COA, BU, head and P&L period. */
   async addBundleItems(user: CurrentUserData, bundleId: string, dto: AddBundleItemsDto) {
     const t = await this.bundleTemplate(user.workspaceId, bundleId);
+    // Inherit the bundle's files only when they are shared; lines from requisitions can each have their own.
+    const groups = await this.prisma.queueItem.findMany({
+      where: { workspaceId: user.workspaceId, bundleId, status: 'PENDING' },
+      select: { attachmentGroupId: true },
+      distinct: ['attachmentGroupId'],
+    });
+    const attachmentGroupId = groups.length === 1 ? groups[0].attachmentGroupId : null;
     const inputs: QueueLineInput[] = dto.items.map((it) => ({
       date: t.date,
       vendorId: it.vendorId,
@@ -673,6 +695,7 @@ export class QueueService {
       whtRateOverride: t.whtOverride ? toNum(t.whtRate) : null,
       bundleId,
       bundleLabel: t.bundleLabel,
+      attachmentGroupId,
     }));
     const { built, errors } = await this.buildMany(user, inputs);
     if (errors.length) {
