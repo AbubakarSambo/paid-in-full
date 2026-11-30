@@ -639,7 +639,13 @@ function TotalsPanel({
       </div>
       {preview && preview.shortBy > 0 && (
         <div className="rounded-xl border border-red/40 bg-red/10 px-3 py-2.5 text-sm text-red">
-          <span className="font-semibold">{naira(preview.shortBy)} short</span> — this will not go through yet. Top up the wallet or pay fewer lines.
+          {preview.walletShort ? (
+            preview.shortMessage
+          ) : (
+            <>
+              <span className="font-semibold">{naira(preview.shortBy)} short</span> — this will not go through yet. Top up the wallet or pay fewer lines.
+            </>
+          )}
         </div>
       )}
       {preview && preview.lines.some((l) => l.status === 'SKIPPED') && (

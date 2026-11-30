@@ -6,9 +6,12 @@ import { AUDIT_ACTIONS, paginate, PaginationDto, runIdempotent } from '../../com
 import { MonnifyService } from '../monnify/monnify.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { LinkReservedAccountDto, ProvisionReservedAccountDto, RenameReservedAccountDto, TopUpDto, WalletLedgerQueryDto } from './dto';
-import { lineSafety, outstandingOf, round2, toNum } from './payout-math';
+import { RESERVED_WINDOW_MS, lineSafety, outstandingOf, round2, toNum } from './payout-math';
 
 type Db = Prisma.TransactionClient | PrismaService;
+
+/** How long the live payout wallet figure is reused for display. Payment checks always read it fresh. */
+const LIVE_DISPLAY_TTL_MS = 30_000;
 
 export interface WalletBalance {
   workspaceId: string;
@@ -80,10 +83,36 @@ export class WalletService {
     return this.computeBalance(this.prisma, workspaceId);
   }
 
+  /** Money already promised to transfers still in flight, across every workspace (the Monnify wallet is shared). */
+  async reservedInFlight(db: Db = this.prisma) {
+    const sum = await db.batchItemPayout.aggregate({
+      where: { status: { in: ['PENDING', 'PROCESSING'] }, createdAt: { gte: new Date(Date.now() - RESERVED_WINDOW_MS) } },
+      _sum: { amount: true },
+    });
+    return toNum(sum._sum.amount);
+  }
+
+  private liveDisplay: { at: number; value: Promise<{ available: number | null }> } | null = null;
+
+  /**
+   * The balance as shown to people: "ready to send" is only what is on the ledger and also in the
+   * payout wallet. `awaitingWallet` is the rest. An unreadable wallet leaves the ledger figure.
+   */
+  async getDisplayBalance(workspaceId: string) {
+    if (!this.liveDisplay || Date.now() - this.liveDisplay.at >= LIVE_DISPLAY_TTL_MS) {
+      this.liveDisplay = { at: Date.now(), value: this.monnifyService.getWalletBalance() };
+    }
+    const [balance, live] = await Promise.all([this.computeBalance(this.prisma, workspaceId), this.liveDisplay.value]);
+    if (live.available === null) return { ...balance, awaitingWallet: 0 };
+    const inWallet = Math.max(0, round2(live.available - (await this.reservedInFlight())));
+    const readyToSend = Math.min(balance.readyToSend, inWallet);
+    return { ...balance, readyToSend, awaitingWallet: round2(balance.readyToSend - readyToSend) };
+  }
+
   /** Wallet Health card + header pill (spec §5.10.15). */
   async getSummary(workspaceId: string) {
     const [balance, workspace, inflows] = await Promise.all([
-      this.computeBalance(this.prisma, workspaceId),
+      this.getDisplayBalance(workspaceId),
       this.prisma.workspace.findUnique({ where: { id: workspaceId } }),
       this.prisma.walletLedgerEntry.aggregate({
         where: { workspaceId, direction: 'IN', status: 'COMPLETED', postedAt: { gte: new Date(Date.now() - 86_400_000) } },
@@ -106,6 +135,10 @@ export class WalletService {
     if (balance.balance < 0) {
       status = 'ACTION_NEEDED';
       message = 'Ledger shows more going out than came in — reconcile top-ups now.';
+    } else if (balance.awaitingWallet > 0 && needed <= balance.balance && needed > balance.readyToSend) {
+      // The workspace has the money on its records; topping up is not the answer.
+      status = 'ATTENTION';
+      message = `₦${balance.awaitingWallet.toLocaleString()} of your balance has not reached the payout wallet yet. Recent top-ups can take a while to clear.`;
     } else if (needed <= balance.readyToSend) {
       status = 'HEALTHY';
       message = needed > 0 ? 'Enough to pay every open batch.' : 'Nothing waiting to be paid.';
@@ -232,7 +265,7 @@ export class WalletService {
    */
   async recordTopup(workspaceId: string, params: RecordTopupParams): Promise<{ created: boolean; topupId: string }> {
     if (!params.reference || !(params.amount > 0)) throw new BadRequestException('Top-up needs a reference and a positive amount');
-    const result: { created: boolean; topupId: string; funded?: { batchId: string; requiredAmount: number }[] } = await this.prisma.$transaction(async (tx) => {
+    const result: { created: boolean; topupId: string } = await this.prisma.$transaction(async (tx) => {
       await lockWallet(tx, workspaceId);
       const existing = await tx.walletTopup.findUnique({ where: { reference: params.reference } });
       if (existing && existing.workspaceId !== workspaceId) {
@@ -281,12 +314,9 @@ export class WalletService {
         description: `Top-up${params.payerName ? ` from ${params.payerName}` : ''}${params.source === 'MANUAL_RECONCILIATION' ? ' (reconciled)' : ''}`,
       });
 
-      // Funding waits (spec: batches that were short) are resolved once the wallet covers them.
-      const balance = (await this.computeBalance(tx, workspaceId)).readyToSend;
-      const funded = await this.fundWaits(tx, workspaceId, balance);
-      return { created: true, topupId: topup.id, funded };
+      // Funding waits are left to the sweep: a top-up can be on the ledger before it reaches the payout wallet.
+      return { created: true, topupId: topup.id };
     });
-    if (result.created && result.funded?.length) await this.notifyFunded(workspaceId, result.funded);
 
     // Lovable pushed "Wallet top-up" to the whole workspace on every live credit (not on back-fills).
     if (result.created && params.source !== 'MANUAL_RECONCILIATION') await this.notifyTopup(workspaceId, params);
