@@ -178,7 +178,8 @@ export function PushToQueueModal({ rows, onClose, onDone }: { rows: RequisitionR
       </div>
       <div className="mt-3 flex items-start gap-2 text-[11px] text-text-muted">
         <Info size={12} className="mt-0.5 shrink-0" />
-        WHT is resolved automatically from the vendor and COA. An approver can override it from the queue item's details.
+        WHT is resolved automatically from the vendor and COA. An approver can override it from the queue item's details. Items with the same department,
+        vendor and date are bundled together, up to 80 per bundle.
       </div>
       <ModalFooter>
         <span className="mr-auto text-sm">
