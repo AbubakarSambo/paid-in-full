@@ -184,7 +184,7 @@ export class SuperAdminService {
     return { deleted: true };
   }
 
-  /** "New client": creates the workspace and emails an admin invite. */
+  /** "New client": creates the workspace, emails an admin invite and adds the creator as an admin. */
   async newClient(actor: CurrentUserData, dto: NewClientDto) {
     if (dto.slug && (await this.prisma.workspace.findUnique({ where: { slug: dto.slug }, select: { id: true } }))) {
       throw new ConflictException(`The slug "${dto.slug}" is taken.`);
@@ -194,6 +194,13 @@ export class SuperAdminService {
       createWorkspaceRecord(tx, { name: dto.businessName, slug: dto.slug, status: WorkspaceStatus.TRIAL, monthlyAmount }),
     );
     const invite = await this.members.invite(workspace.id, actor, { name: dto.adminName, email: dto.adminEmail, role: Role.ADMIN });
+    // As in the Lovable app: whoever creates a client can switch into it and set it up.
+    const own = await this.prisma.workspaceMember.findUnique({ where: { workspaceId_userId: { workspaceId: workspace.id, userId: actor.id } } });
+    if (!own) {
+      await this.prisma.workspaceMember.create({
+        data: { workspaceId: workspace.id, userId: actor.id, role: Role.ADMIN, joinedAt: new Date(), invitedById: actor.id },
+      });
+    }
     await this.audit.record(null, actor, 'client.created', workspace.name, { workspaceId: workspace.id, adminEmail: invite.email }, { type: 'workspace', id: workspace.id });
     return { id: workspace.id, name: workspace.name, slug: workspace.slug, status: workspace.status, admin: invite };
   }
