@@ -31,6 +31,7 @@ import {
 } from '../queue/queue-core';
 import { QueueAttachmentsService, UploadedFileLike } from '../queue/queue-attachments.service';
 import { ProcurementService } from './procurement.service';
+import { GroupableLine, QueuedBundle, departmentKey, planBundle } from './bundle-grouping';
 import {
   CreateRequisitionBundleDto,
   CreateRequisitionDto,
@@ -624,7 +625,7 @@ export class RequisitionsService {
 
     const reqs = await this.prisma.requisition.findMany({
       where: { workspaceId, id: { in: ids } },
-      include: { queueItem: { select: { id: true } } },
+      include: { queueItem: { select: { id: true } }, department: { select: { name: true } } },
     });
     const byId = new Map(reqs.map((r) => [r.id, r]));
 
@@ -770,9 +771,24 @@ export class RequisitionsService {
         if (lineErrors.length) {
           throw new BadRequestException({ message: 'Some lines cannot be pushed to the queue', errors: { lines: lineErrors } });
         }
+        await this.bundleQueuedLines(
+          tx,
+          workspaceId,
+          out.map((c) => {
+            const r = byId.get(c.requisitionId)!;
+            return {
+              id: c.queueItemId,
+              vendorName: c.vendorName,
+              department: r.department?.name ?? r.departmentName,
+              date: r.date,
+              bundleId: r.bundleId,
+              bundleLabel: r.bundleLabel,
+            };
+          }),
+        );
         return out;
       },
-      { timeout: 30_000, maxWait: 5_000 },
+      { timeout: 60_000, maxWait: 5_000 },
     );
 
     const total = round2(created.reduce((s, c) => s + c.total, 0));
@@ -791,6 +807,82 @@ export class RequisitionsService {
       queueItemIds: created.map((c) => c.queueItemId),
       errors: [] as { requisitionId: string; error: string }[],
     };
+  }
+
+  /**
+   * Regroups just-pushed lines (and matching ones still waiting in the queue) into one bundle per
+   * department, vendor and transaction date, at most 80 lines each. Lines added straight to the
+   * queue are not gathered up.
+   */
+  private async bundleQueuedLines(
+    tx: Prisma.TransactionClient,
+    workspaceId: string,
+    pushed: Array<Omit<GroupableLine, 'date'> & { date: Date }>,
+  ) {
+    if (!pushed.length) return;
+    // Two pushes at once must not both fill the same bundle.
+    await tx.$queryRaw`SELECT 1 AS ok FROM pg_advisory_xact_lock(hashtext(${`queue-bundles:${workspaceId}`}))`;
+
+    const pushedIds = pushed.map((p) => p.id);
+    const items = await tx.queueItem.findMany({ where: { id: { in: pushedIds } }, select: { id: true, vendorId: true } });
+    const vendorOf = new Map(items.map((i) => [i.id, i.vendorId]));
+    const day = (d: Date) => d.toISOString().slice(0, 10);
+    const keyOf = (vendorId: string, date: Date, department: string | null | undefined) =>
+      `${vendorId}|${day(date)}|${departmentKey(department)}`;
+
+    const groups = new Map<string, { vendorId: string; date: Date; lines: GroupableLine[] }>();
+    for (const p of pushed) {
+      const vendorId = vendorOf.get(p.id)!;
+      const key = keyOf(vendorId, p.date, p.department);
+      const group = groups.get(key) ?? { vendorId, date: p.date, lines: [] };
+      group.lines.push({ ...p, date: day(p.date) });
+      groups.set(key, group);
+    }
+
+    const select = {
+      id: true,
+      vendorId: true,
+      date: true,
+      status: true,
+      bundleId: true,
+      bundleLabel: true,
+      requisition: { select: { departmentName: true, department: { select: { name: true } } } },
+    } satisfies Prisma.QueueItemSelect;
+
+    for (const [key, group] of groups) {
+      const matches = (i: Prisma.QueueItemGetPayload<{ select: typeof select }>) =>
+        !!i.requisition && keyOf(i.vendorId, i.date, i.requisition.department?.name ?? i.requisition.departmentName) === key;
+      const candidates = (
+        await tx.queueItem.findMany({
+          where: { workspaceId, vendorId: group.vendorId, date: group.date, status: 'PENDING', requisitionId: { not: null }, id: { notIn: pushedIds } },
+          orderBy: { createdAt: 'asc' },
+          select,
+        })
+      ).filter(matches);
+
+      const queued: QueuedBundle[] = candidates.filter((c) => !c.bundleId).map((c) => ({ bundleId: null, lines: [c] }));
+      for (const bundleId of new Set(candidates.map((c) => c.bundleId).filter((x): x is string => !!x))) {
+        const members = await tx.queueItem.findMany({
+          where: { workspaceId, bundleId, id: { notIn: pushedIds } },
+          orderBy: { createdAt: 'asc' },
+          select,
+        });
+        // Leave alone a bundle that is partly approved, or that also holds other departments, vendors or dates.
+        const joinable = members.every(
+          (m) =>
+            (m.status === 'PENDING' || m.status === 'REJECTED' || m.status === 'CANCELLED') &&
+            (m.requisition ? matches(m) : m.vendorId === group.vendorId && day(m.date) === day(group.date)),
+        );
+        if (joinable) queued.push({ bundleId, lines: members.filter((m) => m.status !== 'CANCELLED') });
+      }
+
+      const before = new Map(queued.flatMap((q) => q.lines.map((l) => [l.id, { bundleId: q.bundleId, bundleLabel: l.bundleLabel }])));
+      for (const a of planBundle(group.lines, queued, randomUUID)) {
+        const old = before.get(a.id);
+        if (old && old.bundleId === a.bundleId && old.bundleLabel === a.bundleLabel) continue;
+        await tx.queueItem.update({ where: { id: a.id }, data: { bundleId: a.bundleId, bundleLabel: a.bundleLabel } });
+      }
+    }
   }
 
   // ─── attachments ───────────────────────────────────────────────────────

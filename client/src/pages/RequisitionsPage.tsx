@@ -39,7 +39,8 @@ export default function RequisitionsPage() {
   const [formOpen, setFormOpen] = useState(false)
   const [detailId, setDetailId] = useState<string | null>(null)
   const [pushRows, setPushRows] = useState<RequisitionRow[] | null>(null)
-  const [checked, setChecked] = useState<Set<string>>(new Set())
+  // Rows are kept, not just ids, so a selection survives moving between pages.
+  const [checked, setChecked] = useState<Map<string, RequisitionRow>>(new Map())
 
   useEffect(() => {
     const t = setTimeout(() => setDebounced(search), 250)
@@ -49,17 +50,21 @@ export default function RequisitionsPage() {
 
   const { data, isLoading, isError, error } = useQuery({
     queryKey: requisitionKeys.list(filter, debounced, page),
-    queryFn: () => requisitionsApi.list({ filter, search: debounced, page, limit: 50 }),
+    queryFn: () => requisitionsApi.list({ filter, search: debounced, page, limit: 100 }),
   })
   const rows = data?.data ?? []
-  const checkedRows = useMemo(() => rows.filter((r) => checked.has(r.id) && r.status === 'PROCUREMENT_CLEARED'), [rows, checked])
+  const checkedRows = useMemo(() => {
+    // The freshest copy wins: a row that is no longer cleared drops out of the selection.
+    const fresh = new Map((data?.data ?? []).map((r) => [r.id, r]))
+    return [...checked.values()].map((r) => fresh.get(r.id) ?? r).filter((r) => r.status === 'PROCUREMENT_CLEARED')
+  }, [data, checked])
   const clearedOnPage = rows.filter((r) => r.status === 'PROCUREMENT_CLEARED')
 
-  const toggle = (id: string, on: boolean) =>
+  const toggle = (row: RequisitionRow, on: boolean) =>
     setChecked((s) => {
-      const n = new Set(s)
-      if (on) n.add(id)
-      else n.delete(id)
+      const n = new Map(s)
+      if (on) n.set(row.id, row)
+      else n.delete(row.id)
       return n
     })
 
@@ -71,6 +76,11 @@ export default function RequisitionsPage() {
           <p className="text-sm text-text-dim">Staff raise requests, procurement clears them, accounts pushes to the payment queue.</p>
         </div>
         <div className="flex gap-2">
+          {perms.canProcure && checkedRows.length > 0 && (
+            <Button size="sm" variant="ghost" onClick={() => setChecked(new Map())}>
+              Clear selection
+            </Button>
+          )}
           {perms.canProcure && checkedRows.length > 0 && (
             <Button size="sm" variant="outline" onClick={() => setPushRows(checkedRows)}>
               <Send size={14} /> Push {checkedRows.length} to queue
@@ -135,7 +145,7 @@ export default function RequisitionsPage() {
                       type="checkbox"
                       className="accent-[var(--gold)]"
                       checked={clearedOnPage.every((r) => checked.has(r.id))}
-                      onChange={(e) => clearedOnPage.forEach((r) => toggle(r.id, e.target.checked))}
+                      onChange={(e) => clearedOnPage.forEach((r) => toggle(r, e.target.checked))}
                     />
                   )}
                 </th>
@@ -172,7 +182,7 @@ export default function RequisitionsPage() {
                   <tr key={r.id} className="cursor-pointer hover:bg-surface2/50 [&>td]:px-3 [&>td]:py-2.5" onClick={() => setDetailId(r.id)}>
                     <td onClick={(e) => e.stopPropagation()}>
                       {perms.canProcure && r.status === 'PROCUREMENT_CLEARED' && (
-                        <input type="checkbox" className="accent-[var(--gold)]" checked={checked.has(r.id)} onChange={(e) => toggle(r.id, e.target.checked)} />
+                        <input type="checkbox" className="accent-[var(--gold)]" checked={checked.has(r.id)} onChange={(e) => toggle(r, e.target.checked)} />
                       )}
                     </td>
                     <td className="whitespace-nowrap text-text-dim">{shortDate(r.date)}</td>
@@ -232,7 +242,7 @@ export default function RequisitionsPage() {
         onClose={() => setPushRows(null)}
         onDone={() => {
           setPushRows(null)
-          setChecked(new Set())
+          setChecked(new Map())
         }}
       />
     </div>
