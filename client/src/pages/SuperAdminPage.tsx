@@ -9,9 +9,9 @@ import { Label } from '@/components/ui/label'
 import { Select } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
 import { Modal } from '@/components/ui/dialog'
-import { apiError, superAdminApi } from '@/lib/api/shell'
+import { apiError, authApi, superAdminApi } from '@/lib/api/shell'
 import { usePermissions } from '@/lib/permissions'
-import { useAuthStore } from '@/stores/authStore'
+import { useAuthStore, type StoreWorkspace } from '@/stores/authStore'
 import { Chip } from '@/components/layout/Dropdown'
 import InsightsTab from '@/components/superadmin/InsightsTab'
 import { Logo } from '@/components/layout/Header'
@@ -197,7 +197,7 @@ function ClientsTab() {
                 <th className="px-4 py-3 text-right">Batches</th>
                 {isSuperAdmin && <th className="px-4 py-3 text-right">Disbursed</th>}
                 <th className="px-4 py-3">Last activity</th>
-                <th className="px-4 py-3" />
+                <th className="sticky right-0 bg-card px-4 py-3" />
               </tr>
             </thead>
             <tbody>
@@ -231,7 +231,7 @@ function ClientsTab() {
                   <td className="px-4 py-3 text-right tabular-nums">{c.batches}</td>
                   {isSuperAdmin && <td className="px-4 py-3 text-right tabular-nums">{naira(c.totalDisbursed ?? 0)}</td>}
                   <td className="px-4 py-3 text-text-dim">{c.lastActivityAt ? timeAgo(c.lastActivityAt) : '—'}</td>
-                  <td className="whitespace-nowrap px-4 py-3 text-right">
+                  <td className="sticky right-0 whitespace-nowrap bg-card px-4 py-3 text-right">
                     {isSuperAdmin && (
                       <>
                         <Button size="sm" variant="ghost" onClick={() => open.mutate(c.id)} disabled={open.isPending} title="Open workspace">
@@ -475,6 +475,11 @@ function NewClientModal({ open, onClose }: { open: boolean; onClose: () => void 
       }),
     onSuccess: (r) => {
       qc.invalidateQueries({ queryKey: ['super-admin'] })
+      // The creator is now a member: show the new organisation in the switcher without signing in again.
+      authApi
+        .workspaces()
+        .then((workspaces) => useAuthStore.setState({ workspaces: workspaces as StoreWorkspace[] }))
+        .catch(() => undefined)
       if (r.admin?.inviteUrl && !r.admin.emailSent) {
         setInviteUrl(r.admin.inviteUrl)
         toast.success(`${r.name} created`)
