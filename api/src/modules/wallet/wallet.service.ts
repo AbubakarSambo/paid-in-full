@@ -232,7 +232,7 @@ export class WalletService {
    */
   async recordTopup(workspaceId: string, params: RecordTopupParams): Promise<{ created: boolean; topupId: string }> {
     if (!params.reference || !(params.amount > 0)) throw new BadRequestException('Top-up needs a reference and a positive amount');
-    const result: { created: boolean; topupId: string; funded?: { batchId: string; requiredAmount: number }[] } = await this.prisma.$transaction(async (tx) => {
+    const result: { created: boolean; topupId: string } = await this.prisma.$transaction(async (tx) => {
       await lockWallet(tx, workspaceId);
       const existing = await tx.walletTopup.findUnique({ where: { reference: params.reference } });
       if (existing && existing.workspaceId !== workspaceId) {
@@ -281,12 +281,9 @@ export class WalletService {
         description: `Top-up${params.payerName ? ` from ${params.payerName}` : ''}${params.source === 'MANUAL_RECONCILIATION' ? ' (reconciled)' : ''}`,
       });
 
-      // Funding waits (spec: batches that were short) are resolved once the wallet covers them.
-      const balance = (await this.computeBalance(tx, workspaceId)).readyToSend;
-      const funded = await this.fundWaits(tx, workspaceId, balance);
-      return { created: true, topupId: topup.id, funded };
+      // Funding waits are left to the sweep: a top-up can be on the ledger before it reaches the payout wallet.
+      return { created: true, topupId: topup.id };
     });
-    if (result.created && result.funded?.length) await this.notifyFunded(workspaceId, result.funded);
 
     // Lovable pushed "Wallet top-up" to the whole workspace on every live credit (not on back-fills).
     if (result.created && params.source !== 'MANUAL_RECONCILIATION') await this.notifyTopup(workspaceId, params);

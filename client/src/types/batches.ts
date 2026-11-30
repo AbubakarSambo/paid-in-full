@@ -178,6 +178,8 @@ export interface DisbursePreview {
   clearing: number
   shortBy: number
   shortMessage: string | null
+  /** The workspace has the balance, but the payout wallet cannot cover the run yet. */
+  walletShort: boolean
   errors: string[]
   canSubmit: boolean
 }

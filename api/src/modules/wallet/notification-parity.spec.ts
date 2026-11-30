@@ -75,7 +75,7 @@ describe('wallet top-up push (Lovable parity)', () => {
 
   it('does not notify for a back-fill (reconciliation) credit', async () => {
     const { svc, notifications } = wallet();
-    (svc as any).prisma.$transaction = jest.fn().mockResolvedValue({ created: true, topupId: 't', funded: [] });
+    (svc as any).prisma.$transaction = jest.fn().mockResolvedValue({ created: true, topupId: 't' });
     (svc as any).audit = { record: jest.fn() };
     await svc.recordTopup('w1', { reference: 'R', amount: 100, source: 'MANUAL_RECONCILIATION' } as any);
     expect(notifications.notify).not.toHaveBeenCalled();
