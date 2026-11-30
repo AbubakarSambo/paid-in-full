@@ -19,6 +19,7 @@ import {
   lineSafety,
   outstandingOf,
   paidFromLegs,
+  payoutWalletCover,
   round2,
   splitPayment,
   toNum,
@@ -106,14 +107,20 @@ class ShortfallError extends BadRequestException {
     public readonly needed: number,
     public readonly available: number,
     public readonly clearing: number,
+    message?: string,
   ) {
     super(
-      `${formatNaira(round2(needed - available))} short — this will not go through yet. Ready to send: ${formatNaira(available)}${
-        clearing > 0 ? ` (plus ${formatNaira(clearing)} clearing)` : ''
-      }.`,
+      message ??
+        `${formatNaira(round2(needed - available))} short — this will not go through yet. Ready to send: ${formatNaira(available)}${
+          clearing > 0 ? ` (plus ${formatNaira(clearing)} clearing)` : ''
+        }.`,
     );
   }
 }
+
+const walletShortMessage = (total: number, sendable: number) =>
+  `The payout wallet can cover ${formatNaira(sendable)} right now, but this payment needs ${formatNaira(total)} plus transfer charges. ` +
+  'Recent top-ups can take a while to clear. Try again later or pay fewer lines.';
 
 /**
  * Spec §5.3 "Disburse to Vendors" + §8 money movement.
@@ -151,9 +158,20 @@ export class DisbursementService {
       include: { items: { include: { payouts: true } } },
     });
     if (!batch) throw new NotFoundException('Batch not found');
-    const [whtAccount, balance] = await Promise.all([getWhtAccount(this.prisma, workspaceId), this.wallet.getBalance(workspaceId)]);
+    const [whtAccount, balance, live] = await Promise.all([
+      getWhtAccount(this.prisma, workspaceId),
+      this.wallet.getBalance(workspaceId),
+      this.monnify.getWalletBalance(),
+    ]);
     const evaluation = this.evaluate(batch.items, dto, whtAccount, false);
-    const shortBy = round2(Math.max(0, evaluation.total - balance.readyToSend));
+    const cover =
+      live.available === null
+        ? null
+        : payoutWalletCover(evaluation.total, evaluation.transferCount, live.available, await this.wallet.reservedInFlight());
+    const readyToSend = cover ? Math.min(balance.readyToSend, cover.sendable) : balance.readyToSend;
+    const ledgerShort = evaluation.total > balance.readyToSend;
+    const walletShort = !ledgerShort && !!cover && !cover.covered;
+    const shortBy = ledgerShort || walletShort ? round2(evaluation.total - readyToSend) : 0;
     return {
       batchId,
       batchRef: batch.batchRef,
@@ -162,10 +180,15 @@ export class DisbursementService {
       whtTotal: evaluation.whtTotal,
       transfers: evaluation.transferCount,
       whtAccountConfigured: !!whtAccount,
-      readyToSend: balance.readyToSend,
+      readyToSend,
       clearing: balance.clearing,
       shortBy,
-      shortMessage: shortBy > 0 ? `${formatNaira(shortBy)} short — this will not go through yet` : null,
+      walletShort,
+      shortMessage: walletShort
+        ? walletShortMessage(evaluation.total, readyToSend)
+        : shortBy > 0
+          ? `${formatNaira(shortBy)} short — this will not go through yet`
+          : null,
       errors: evaluation.errors,
       canSubmit: evaluation.errors.length === 0 && shortBy === 0 && evaluation.total > 0,
     };
@@ -244,11 +267,18 @@ export class DisbursementService {
     const workspaceId = user.workspaceId;
     await this.security.assertDisbursementAuth(user, { pin: dto.pin, password: dto.password });
 
+    // Read outside the transaction: no database locks are held while waiting on Monnify.
+    const live = await this.monnify.getWalletBalance();
+    if (live.available === null && live.reason) {
+      // Monnify refuses a transfer it cannot fund, so an unreadable balance does not stop payouts.
+      this.logger.warn(`Payout wallet balance unavailable, sending without the pre-check: ${live.reason}`);
+    }
+
     let fresh = false;
     let plan: DisbursePlan;
     try {
       plan = await runIdempotent(this.prisma, workspaceId, IDEMPOTENCY_ACTION, dto.clientRequestId, async (tx) => {
-        const built = await this.buildAndPersistPlan(tx, user, batchId, dto);
+        const built = await this.buildAndPersistPlan(tx, user, batchId, dto, live.available);
         fresh = true;
         return built;
       });
@@ -274,6 +304,7 @@ export class DisbursementService {
     user: CurrentUserData,
     batchId: string,
     dto: DisburseBatchDto,
+    liveBalance: number | null,
   ): Promise<DisbursePlan> {
     const workspaceId = user.workspaceId;
     await lockWallet(tx, workspaceId);
@@ -296,6 +327,22 @@ export class DisbursementService {
     const balance = await this.wallet.computeBalance(tx, workspaceId);
     if (evaluation.total > balance.readyToSend) {
       throw new ShortfallError(evaluation.total, balance.readyToSend, balance.clearing);
+    }
+
+    // The ledger says the workspace may spend it; the shared payout wallet must also hold it. All or nothing.
+    if (liveBalance !== null && evaluation.total > 0) {
+      // Serialises payout planning across workspaces so two runs cannot both claim the same money.
+      await tx.$queryRaw`SELECT 1 AS ok FROM pg_advisory_xact_lock(hashtext('payout-wallet'))`;
+      const cover = payoutWalletCover(evaluation.total, evaluation.transferCount, liveBalance, await this.wallet.reservedInFlight(tx));
+      if (!cover.covered) {
+        const sendable = Math.min(balance.readyToSend, cover.sendable);
+        throw new ShortfallError(
+          Math.min(cover.needed, balance.readyToSend),
+          sendable,
+          balance.clearing,
+          `Nothing was sent. ${walletShortMessage(evaluation.total, sendable)}`,
+        );
+      }
     }
 
     const byId = new Map(batch.items.map((i) => [i.id, i]));

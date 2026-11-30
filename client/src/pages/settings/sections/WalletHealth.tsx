@@ -54,7 +54,7 @@ export default function WalletHealth() {
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
             <Stat label="Current balance" value={<span className={w.balance < 0 ? 'text-red' : 'text-gold'}>{naira(w.balance)}</span>} />
             <Stat label="Ready to send" value={naira(w.readyToSend)} />
-            <Stat label="Clearing" value={naira(w.clearing)} />
+            <Stat label="Clearing" value={naira(w.clearing + w.awaitingWallet)} />
             <Stat label="Inflows (24h)" value={<>{naira(w.inflows24h.amount)} <span className="text-xs font-normal text-text-dim">· {w.inflows24h.count}</span></>} />
           </div>
           <div className="rounded-xl border border-border bg-surface2 p-4 text-sm">
@@ -68,7 +68,8 @@ export default function WalletHealth() {
               </div>
             </dl>
             <p className="mt-2 text-xs text-text-dim">
-              Clearing credits ({naira(w.clearing)}) are seen but not yet confirmed and can't be sent yet.
+              Clearing money ({naira(w.clearing + w.awaitingWallet)}) is on record but not yet confirmed or not yet in the payout wallet, so it can't be sent
+              yet.
               {w.health.needed > 0 && ` Open batches need ${naira(w.health.needed)} in total.`}
             </p>
           </div>
