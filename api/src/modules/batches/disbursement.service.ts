@@ -11,6 +11,8 @@ import { WalletService, lockWallet } from '../wallet/wallet.service';
 import { PayoutLedgerService } from '../wallet/payout-ledger.service';
 import {
   NOT_FOUND_GRACE_MS,
+  REPEAT_BLOCKED_FAILURE,
+  REPEAT_BLOCKED_NOTE,
   formatNaira,
   hasMissingBank,
   isLegInFlight,
@@ -20,6 +22,7 @@ import {
   outstandingOf,
   paidFromLegs,
   payoutWalletCover,
+  repeatCooldownMinutes,
   round2,
   splitPayment,
   toNum,
@@ -226,6 +229,13 @@ export class DisbursementService {
       if (!safety.selectable) {
         lines.push({ itemId: item.id, vendorName: item.vendorName, outstanding, amount: 0, vendorLeg: 0, whtLeg: 0, status: 'BLOCKED', message: safety.reason });
         errors.push(`${item.vendorName}: ${safety.reason}`);
+        continue;
+      }
+      const wait = repeatCooldownMinutes(item.payouts);
+      if (wait > 0) {
+        const reason = `An attempt just failed and Monnify blocks quick repeats: try again in about ${wait} minute${wait === 1 ? '' : 's'}`;
+        lines.push({ itemId: item.id, vendorName: item.vendorName, outstanding, amount: 0, vendorLeg: 0, whtLeg: 0, status: 'BLOCKED', message: reason });
+        errors.push(`${item.vendorName}: ${reason}`);
         continue;
       }
       const amount = round2(req.amount ?? outstanding);
@@ -524,6 +534,9 @@ export class DisbursementService {
       const message = (error as Error).message;
       if (kind === 'NOT_SENT') {
         await this.ledger.applyTransferOutcome(t.transferReference, 'FAILED', { message, source: 'initiate' });
+      } else if (kind === 'REPEAT_BLOCKED') {
+        // Held in flight until a status check confirms Monnify has no such transfer.
+        await this.noteOnLegs(t.transferReference, REPEAT_BLOCKED_NOTE);
       } else if (kind === 'DUPLICATE') {
         await this.noteOnLegs(t.transferReference, 'Already submitted to Monnify — awaiting confirmation');
       } else {
@@ -656,7 +669,9 @@ export class DisbursementService {
               tally[st.status === 'SUCCESS' ? 'success' : st.status === 'FAILED' ? 'failed' : 'reversed']++;
             } else if (st.status === 'NOT_FOUND' && ls.every((l) => Date.now() - l.updatedAt.getTime() > NOT_FOUND_GRACE_MS)) {
               await this.ledger.applyTransferOutcome(ref, 'FAILED', {
-                message: 'Monnify has no record of this transfer — it was not sent',
+                message: ls.some((l) => l.failureReason === REPEAT_BLOCKED_NOTE)
+                  ? REPEAT_BLOCKED_FAILURE
+                  : 'Monnify has no record of this transfer — it was not sent',
                 source: 'status_check',
               });
               tally.failed++;

@@ -39,13 +39,23 @@ export class MonnifyRequestError extends BadRequestException {
  * For a transfer initiation that threw:
  * - NOT_SENT: Monnify answered and refused it (4xx / requestSuccessful=false): safe to mark failed.
  * - DUPLICATE: the reference already exists, so an earlier attempt reached Monnify: awaiting.
+ * - REPEAT_BLOCKED: code D07, refused as too close to a recent transfer: confirmed by status check like DUPLICATE.
  * - UNKNOWN: no definitive answer (network, timeout, 5xx): must not be treated as failed.
  */
-export function classifyTransferError(error: unknown): 'NOT_SENT' | 'DUPLICATE' | 'UNKNOWN' {
+export function classifyTransferError(error: unknown): 'NOT_SENT' | 'DUPLICATE' | 'REPEAT_BLOCKED' | 'UNKNOWN' {
   if (!(error instanceof MonnifyRequestError)) return 'UNKNOWN';
+  if ((error.body as { responseCode?: string } | undefined)?.responseCode === 'D07' && /duplicate request/i.test(error.message)) {
+    return 'REPEAT_BLOCKED';
+  }
   if (/duplicate|already exist|already been used|reference.*(exists|used)/i.test(error.message)) return 'DUPLICATE';
   if (error.httpStatus === 0 || error.httpStatus >= 500 || error.httpStatus === 408) return 'UNKNOWN';
   return 'NOT_SENT';
+}
+
+/** Monnify explains a transfer outcome in `comment` (e.g. insufficient balance); other fields are fallbacks. */
+export function transferMessage(body: unknown): string | undefined {
+  const b = (body ?? {}) as Record<string, unknown>;
+  return [b.comment, b.responseMessage, b.transactionDescription].find((v): v is string => typeof v === 'string' && !!v.trim());
 }
 
 function mapTransferStatus(status: string | undefined | null): TransferStatus {
@@ -319,7 +329,7 @@ export class MonnifyService {
           ? 'FAILED'
           : 'PENDING',
       monnifyTransactionReference: result.responseBody.transactionReference,
-      message: result.responseBody.responseMessage,
+      message: transferMessage(result.responseBody),
       raw: result.responseBody,
     };
   }
@@ -342,7 +352,7 @@ export class MonnifyService {
       }>(`/api/v2/disbursements/single/summary?reference=${encodeURIComponent(reference)}`, 'GET');
       return {
         status: mapTransferStatus(result.responseBody?.status),
-        message: result.responseBody?.responseMessage,
+        message: transferMessage(result.responseBody),
         raw: result.responseBody,
       };
     } catch (error) {
@@ -687,7 +697,7 @@ export class MonnifyService {
         : eventType.startsWith('FAILED')
           ? 'FAILED'
           : mapTransferStatus(data.status ?? 'SUCCESS');
-      await this.handleDisbursementEvent(reference, claimed, data.responseMessage ?? data.transactionDescription, trusted);
+      await this.handleDisbursementEvent(reference, claimed, transferMessage(data), trusted);
       return { received: true, handled: 'DISBURSEMENT' };
     }
 

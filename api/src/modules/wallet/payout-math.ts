@@ -79,6 +79,20 @@ export interface LineLike {
   payouts: LegLike[];
 }
 
+/** Shown while a transfer Monnify refused as a repeat request is still being confirmed. */
+export const REPEAT_BLOCKED_NOTE = 'Monnify blocked this as a repeat of a very recent payment — checking that it was not sent';
+export const REPEAT_BLOCKED_FAILURE =
+  'Monnify blocked this as a repeat of a very recent payment — it was not sent. Wait a few minutes before paying again';
+
+/** Monnify has refused repeats sent about 50 seconds after an attempt and accepted them from about 2¼ minutes. */
+export const REPEAT_COOLDOWN_MS = 3 * 60 * 1000;
+
+/** Whole minutes until a line with a recent failed attempt may be sent again; 0 when it may go now. */
+export function repeatCooldownMinutes(legs: LegLike[], now = Date.now()) {
+  const latest = Math.max(0, ...legs.filter((l) => l.status === 'FAILED').map((l) => l.createdAt?.getTime() ?? 0));
+  return Math.max(0, Math.ceil((latest + REPEAT_COOLDOWN_MS - now) / 60_000));
+}
+
 export const isLegInFlight = (l: LegLike) => l.status === 'PENDING' || l.status === 'PROCESSING';
 export const isLegUnconfirmedFailure = (l: LegLike) => l.status === 'FAILED' && !l.statusCheckedAt;
 
