@@ -10,7 +10,8 @@ import { CategoryCoaPicker } from '@/components/shared/CategoryCoaPicker'
 import { BuHeadPicker } from '@/components/shared/BuHeadPicker'
 import { UnitNameSelect } from '@/components/shared/UnitNameSelect'
 import { formatNaira } from '@/lib/money'
-import { apiErrorCode, apiErrorMessage, apiErrors, queueApi, queueKeys } from '@/lib/api/queue'
+import { FilePick } from '@/components/shared/FilePick'
+import { apiErrorCode, apiErrorMessage, apiErrors, queueApi, queueKeys, uploadQueueFiles } from '@/lib/api/queue'
 import type { BundleSubItemPayload, DuplicateMatch, QueueBundleEntry } from '@/types/queue'
 import type { Vendor } from '@/types/vendors'
 import { Field, ModalFooter, todayISO } from './common'
@@ -58,6 +59,7 @@ export function BundleModal({
   const [wht, setWht] = useState<number | null>(null)
   const [rows, setRows] = useState<Row[]>([newRow(), newRow()])
   const [dups, setDups] = useState<DuplicateMatch[] | null>(null)
+  const [files, setFiles] = useState<File[]>([])
 
   useEffect(() => {
     if (!open) return
@@ -67,6 +69,7 @@ export function BundleModal({
     setBu({ costCenterId: null, locationId: null })
     setPnl('')
     setWht(null)
+    setFiles([])
     setRows(addMode ? [newRow()] : [newRow(), newRow()])
   }, [open, addMode])
 
@@ -88,23 +91,29 @@ export function BundleModal({
     }))
 
   const save = useMutation({
-    mutationFn: (confirmDuplicate: boolean) =>
-      addMode
-        ? queueApi.addBundleItems(bundle!.bundleId, items(), confirmDuplicate)
-        : queueApi.createBundle({
-            date,
-            bundleLabel: label.trim(),
-            payCategoryId: cat.payCategoryId!,
-            coaTagId: cat.coaTagId!,
-            costCenterId: bu.costCenterId || undefined,
-            locationId: bu.locationId || undefined,
-            pnlPeriod: pnl || undefined,
-            ...(wht !== null && { whtRateOverride: wht }),
-            items: items(),
-            confirmDuplicate,
-          }),
-    onSuccess: () => {
+    mutationFn: async (confirmDuplicate: boolean) => {
+      if (addMode) {
+        await queueApi.addBundleItems(bundle!.bundleId, items(), confirmDuplicate)
+        return []
+      }
+      const created = await queueApi.createBundle({
+        date,
+        bundleLabel: label.trim(),
+        payCategoryId: cat.payCategoryId!,
+        coaTagId: cat.coaTagId!,
+        costCenterId: bu.costCenterId || undefined,
+        locationId: bu.locationId || undefined,
+        pnlPeriod: pnl || undefined,
+        ...(wht !== null && { whtRateOverride: wht }),
+        items: items(),
+        confirmDuplicate,
+      })
+      // The sub-items share one attachment group, so uploading to the first covers the bundle.
+      return uploadQueueFiles(created.items[0].id, files)
+    },
+    onSuccess: (failed) => {
       toast.success(addMode ? 'Items added to bundle' : 'Bundle added to queue')
+      if (failed.length) toast.error(`Open an item in the bundle to attach again. ${failed.join(' · ')}`)
       qc.invalidateQueries({ queryKey: queueKeys.all })
       setDups(null)
       onClose()
@@ -208,6 +217,11 @@ export function BundleModal({
 
           {!addMode && (
             <WhtBox coaName={cat.coaTagName} total={total} override={wht} onOverride={setWht} canOverride={canApprove} />
+          )}
+          {!addMode && (
+            <Field label="Invoice / attachments" hint="Shared by all sub-items. PDF or images, up to 10 MB each">
+              <FilePick label="Attach invoice or photo" files={files} onChange={setFiles} />
+            </Field>
           )}
         </div>
         <ModalFooter>

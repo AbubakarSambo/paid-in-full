@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
-import { Paperclip, Plus, X } from 'lucide-react'
+import { Plus, X } from 'lucide-react'
 import { Modal } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -10,6 +10,7 @@ import { Select } from '@/components/ui/select'
 import { VendorPicker } from '@/components/shared/VendorPicker'
 import { BuHeadPicker } from '@/components/shared/BuHeadPicker'
 import { UnitNameSelect } from '@/components/shared/UnitNameSelect'
+import { FilePick } from '@/components/shared/FilePick'
 import { DescriptionRulesHint } from '@/components/shared/DescriptionRulesHint'
 import { validateDescription } from '@/components/shared/descriptionRules'
 import { useBanks } from '@/components/shared/hooks'
@@ -35,39 +36,6 @@ interface Item {
 let seq = 1
 const newItem = (): Item => ({ key: seq++, description: '', units: '1', unitName: '', unitAmount: '', files: [] })
 const itemTotal = (i: Item) => Math.round((Number(i.units) || 0) * (Number(i.unitAmount) || 0) * 100) / 100
-
-function FilePick({ files, onChange }: { files: File[]; onChange: (f: File[]) => void }) {
-  const ref = useRef<HTMLInputElement>(null)
-  return (
-    <div className="flex flex-wrap items-center gap-1.5">
-      <button type="button" className="inline-flex items-center gap-1 text-[11px] font-semibold text-gold hover:underline" onClick={() => ref.current?.click()}>
-        <Paperclip size={12} /> Attach quote / pro-forma
-      </button>
-      {files.map((f, i) => (
-        <span key={i} className="inline-flex items-center gap-1 rounded-md bg-surface2 px-1.5 py-0.5 text-[11px]">
-          {f.name}
-          <button type="button" onClick={() => onChange(files.filter((_, j) => j !== i))} className="text-text-muted hover:text-red">
-            <X size={10} />
-          </button>
-        </span>
-      ))}
-      <input
-        ref={ref}
-        type="file"
-        multiple
-        accept="application/pdf,image/*"
-        className="hidden"
-        onChange={(e) => {
-          const picked = Array.from(e.target.files ?? [])
-          e.target.value = ''
-          const tooBig = picked.filter((f) => f.size > 10 * 1024 * 1024)
-          if (tooBig.length) toast.error('Files must be 10 MB or smaller')
-          onChange([...files, ...picked.filter((f) => f.size <= 10 * 1024 * 1024)])
-        }}
-      />
-    </div>
-  )
-}
 
 export function RequisitionForm({ open, onClose, onSaved }: { open: boolean; onClose: () => void; onSaved?: (first: RequisitionRow | null) => void }) {
   const qc = useQueryClient()
@@ -344,7 +312,7 @@ export function RequisitionForm({ open, onClose, onSaved }: { open: boolean; onC
                     <div className="flex h-11 items-center rounded-xl bg-surface2 px-3 text-sm font-bold tabular-nums">{formatNaira(itemTotal(i))}</div>
                   </Field>
                 </div>
-                <FilePick files={i.files} onChange={(files) => setItem(i.key, { files })} />
+                <FilePick label="Attach quote / pro-forma" files={i.files} onChange={(files) => setItem(i.key, { files })} />
               </div>
             ))}
             {isBundle && (

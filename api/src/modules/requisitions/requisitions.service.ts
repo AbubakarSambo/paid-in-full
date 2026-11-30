@@ -13,6 +13,7 @@ import {
   AUDIT_ACTIONS,
   CurrentUserData,
   Role,
+  canApprove,
   canProcure,
   isAdmin,
   paginate,
@@ -598,7 +599,7 @@ export class RequisitionsService {
     return this.findOne(user, id);
   }
 
-  // ─── push to queue (accounts / approver) ───────────────────────────────
+  // ─── push to queue (procurement and above) ───────────────────────────────
 
   /** True unless standard procurement is on and the request still lacks approvals. */
   private async hasApprovals(workspaceId: string, r: Requisition): Promise<boolean> {
@@ -614,6 +615,9 @@ export class RequisitionsService {
   async pushToQueue(user: CurrentUserData, dto: PushToQueueDto) {
     const { workspaceId } = user;
     await this.assertEnabled(workspaceId);
+    if (!canApprove(user) && dto.lines.some((l) => l.whtRateOverride != null)) {
+      throw new ForbiddenException('Approver role required to set or override WHT');
+    }
     const defaults = dto.applyToAll ?? {};
     const ids = dto.lines.map((l) => l.requisitionId);
     if (new Set(ids).size !== ids.length) throw new BadRequestException('Each requisition can only appear once');

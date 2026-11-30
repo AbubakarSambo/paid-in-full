@@ -38,7 +38,8 @@ export const queueApi = {
   rejected: (search?: string) =>
     api.get<RejectedQueueItem[]>('/queue/rejected', { params: { search: search || undefined } }).then((r) => r.data),
   get: (id: string) => api.get<QueueItemDetail>(`/queue/${id}`).then((r) => r.data),
-  create: (payload: QueueLinePayload & { confirmDuplicate?: boolean }) => api.post('/queue', payload).then((r) => r.data),
+  create: (payload: QueueLinePayload & { confirmDuplicate?: boolean }) =>
+    api.post<{ id: string }>('/queue', payload).then((r) => r.data),
   bulk: (rows: QueueLinePayload[], confirmDuplicates?: boolean) =>
     api
       .post<{ created: number; total: number }>('/queue/bulk', { rows, confirmDuplicates })
@@ -55,7 +56,8 @@ export const queueApi = {
   csvImport: (csv: string, confirmDuplicates?: boolean) =>
     api.post<CsvImportResponse>('/queue/csv/import', { csv, confirmDuplicates }).then((r) => r.data),
 
-  createBundle: (payload: CreateBundlePayload) => api.post('/queue/bundles', payload).then((r) => r.data),
+  createBundle: (payload: CreateBundlePayload) =>
+    api.post<{ items: { id: string }[] }>('/queue/bundles', payload).then((r) => r.data),
   addBundleItems: (bundleId: string, items: BundleSubItemPayload[], confirmDuplicate?: boolean) =>
     api.post(`/queue/bundles/${bundleId}/items`, { items, confirmDuplicate }).then((r) => r.data),
   renameBundle: (bundleId: string, bundleLabel: string) =>
@@ -123,4 +125,17 @@ export function apiErrorCode(err: unknown): string | undefined {
 export function apiErrors<T = Record<string, unknown>>(err: unknown): T | undefined {
   const e = err as { response?: { data?: { errors?: T } } }
   return e?.response?.data?.errors ?? undefined
+}
+
+/** Uploads files picked while adding to the queue. The item is already saved, so failures are returned, not thrown. */
+export async function uploadQueueFiles(itemId: string, files: File[]) {
+  const failed: string[] = []
+  for (const f of files) {
+    try {
+      await queueApi.uploadAttachment(itemId, f)
+    } catch (e) {
+      failed.push(`${f.name}: ${apiErrorMessage(e, 'upload failed')}`)
+    }
+  }
+  return failed
 }

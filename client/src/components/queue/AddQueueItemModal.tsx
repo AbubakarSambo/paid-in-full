@@ -12,7 +12,8 @@ import { BuHeadPicker } from '@/components/shared/BuHeadPicker'
 import { UnitNameSelect } from '@/components/shared/UnitNameSelect'
 import { DescriptionRulesHint } from '@/components/shared/DescriptionRulesHint'
 import { formatNaira } from '@/lib/money'
-import { apiErrorCode, apiErrorMessage, apiErrors, queueApi, queueKeys } from '@/lib/api/queue'
+import { FilePick } from '@/components/shared/FilePick'
+import { apiErrorCode, apiErrorMessage, apiErrors, queueApi, queueKeys, uploadQueueFiles } from '@/lib/api/queue'
 import type { DuplicateMatch, QueueLinePayload } from '@/types/queue'
 import type { Vendor } from '@/types/vendors'
 import { Field, ModalFooter, shortDate, todayISO } from './common'
@@ -105,10 +106,13 @@ export function AddQueueItemModal({
   const qc = useQueryClient()
   const [f, setF] = useState<FormState>(empty)
   const [dups, setDups] = useState<DuplicateMatch[] | null>(null)
+  const [files, setFiles] = useState<File[]>([])
   const set = (patch: Partial<FormState>) => setF((s) => ({ ...s, ...patch }))
 
   useEffect(() => {
-    if (open) setF(empty())
+    if (!open) return
+    setF(empty())
+    setFiles([])
   }, [open])
 
   const units = Number(f.units) || 0
@@ -132,9 +136,13 @@ export function AddQueueItemModal({
   })
 
   const create = useMutation({
-    mutationFn: (confirmDuplicate: boolean) => queueApi.create({ ...payload(), confirmDuplicate }),
-    onSuccess: () => {
+    mutationFn: async (confirmDuplicate: boolean) => {
+      const item = await queueApi.create({ ...payload(), confirmDuplicate })
+      return uploadQueueFiles(item.id, files)
+    },
+    onSuccess: (failed) => {
       toast.success('Added to queue')
+      if (failed.length) toast.error(`Open the item to attach again. ${failed.join(' · ')}`)
       qc.invalidateQueries({ queryKey: queueKeys.all })
       setDups(null)
       onClose()
@@ -249,6 +257,9 @@ export function AddQueueItemModal({
               Mark as urgent
             </label>
           </div>
+          <Field label="Invoice / attachments" hint="PDF or images, up to 10 MB each">
+            <FilePick label="Attach invoice or photo" files={files} onChange={setFiles} />
+          </Field>
         </div>
         <ModalFooter>
           {problems.length > 0 && <span className="mr-auto text-[11px] text-text-muted">Needs {problems.join(', ')}</span>}

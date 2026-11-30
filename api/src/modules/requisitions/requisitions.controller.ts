@@ -49,7 +49,7 @@ export class RequisitionsController {
   }
 
   @Post('push-to-queue')
-  @RequireCapability(Capability.APPROVE)
+  @RequireCapability(Capability.PROCURE)
   pushToQueue(@CurrentUser() user: CurrentUserData, @Body() dto: PushToQueueDto) {
     return this.requisitionsService.pushToQueue(user, dto);
   }
