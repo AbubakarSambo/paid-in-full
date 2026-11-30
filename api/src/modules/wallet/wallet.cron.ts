@@ -20,6 +20,12 @@ export class WalletCron {
     return { wallet: await this.wallet.pollAllTopups(), collections: await this.monnify.pollCollectionAccounts() };
   }
 
+  /** Watch only: records when collections settle. */
+  @Cron('2-59/5 * * * *', { name: 'monnify-settlement-watch' })
+  settlements() {
+    return this.wallet.checkSettlements();
+  }
+
   /** monnify-sweep, every 10 minutes. */
   @Cron('*/10 * * * *', { name: 'monnify-sweep' })
   sweep() {

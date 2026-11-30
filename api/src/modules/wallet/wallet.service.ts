@@ -3,12 +3,16 @@ import { LedgerDirection, LedgerStatus, Prisma, TopupSource, WalletTransactionTy
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditLogService, AuditActor } from '../platform/audit-log.service';
 import { AUDIT_ACTIONS, paginate, PaginationDto, runIdempotent } from '../../common';
-import { MonnifyService } from '../monnify/monnify.service';
+import { MonnifyRequestError, MonnifyService } from '../monnify/monnify.service';
+import { readSettlement } from './settlement-status';
 import { NotificationsService } from '../notifications/notifications.service';
 import { LinkReservedAccountDto, ProvisionReservedAccountDto, RenameReservedAccountDto, TopUpDto, WalletLedgerQueryDto } from './dto';
 import { RESERVED_WINDOW_MS, lineSafety, outstandingOf, round2, toNum } from './payout-math';
 
 type Db = Prisma.TransactionClient | PrismaService;
+
+/** Top-ups younger than this are watched for settlement. */
+const SETTLEMENT_WATCH_MS = 3 * 24 * 60 * 60 * 1000;
 
 /** How long the live payout wallet figure is reused for display. Payment checks always read it fresh. */
 const LIVE_DISPLAY_TTL_MS = 30_000;
@@ -435,6 +439,65 @@ export class WalletService {
         })
         .catch((e) => this.logger.warn(`Funding notification failed: ${(e as Error).message}`));
     }
+  }
+
+  private checkingSettlements = false;
+
+  /**
+   * Watch only: asks Monnify whether recent collections have been settled and records the answer on
+   * the top-up. Nothing that decides what can be spent reads these fields yet.
+   */
+  async checkSettlements() {
+    if (this.monnifyService.mockMode || this.checkingSettlements) return { skipped: true as const };
+    this.checkingSettlements = true;
+    const tally = { checked: 0, settled: 0, errors: 0 };
+    try {
+      const pending = await this.prisma.walletTopup.findMany({
+        where: {
+          status: 'SUCCESS',
+          settledAt: null,
+          reference: { startsWith: 'MNFY|' },
+          createdAt: { gte: new Date(Date.now() - SETTLEMENT_WATCH_MS) },
+        },
+        orderBy: [{ settlementCheckedAt: { sort: 'asc', nulls: 'first' } }, { createdAt: 'asc' }],
+        take: 50,
+        select: { id: true, reference: true },
+      });
+      for (const topup of pending) {
+        tally.checked++;
+        const now = new Date();
+        try {
+          const body = await this.monnifyService.getSettlementDetail(topup.reference);
+          const { settled, status } = readSettlement(body);
+          if (settled) tally.settled++;
+          await this.prisma.walletTopup.update({
+            where: { id: topup.id },
+            data: {
+              settlementStatus: status,
+              settlementCheckedAt: now,
+              ...(settled && { settledAt: now }),
+              settlementResponse: JSON.parse(JSON.stringify(body ?? null)) ?? Prisma.JsonNull,
+            },
+          });
+        } catch (error) {
+          tally.errors++;
+          const message = (error as Error).message;
+          await this.prisma.walletTopup.update({
+            where: { id: topup.id },
+            data: {
+              settlementStatus: error instanceof MonnifyRequestError && error.httpStatus === 404 ? 'NOT_FOUND' : 'ERROR',
+              settlementCheckedAt: now,
+              settlementResponse: { error: message },
+            },
+          });
+          this.logger.warn(`Settlement lookup for ${topup.reference} failed: ${message}`);
+        }
+      }
+      if (tally.checked) this.logger.log(`Settlement watch: ${JSON.stringify(tally)}`);
+    } finally {
+      this.checkingSettlements = false;
+    }
+    return tally;
   }
 
   private sweeping = false;
