@@ -601,6 +601,15 @@ export class MonnifyService {
     }
   }
 
+  /** GET /api/v1/settlement-detail: how one collection (by Monnify's transaction reference) was settled. */
+  async getSettlementDetail(transactionReference: string): Promise<unknown> {
+    const result = await this.authedRequest<{ responseBody?: unknown }>(
+      `/api/v1/settlement-detail?transactionReference=${encodeURIComponent(transactionReference)}`,
+      'GET',
+    );
+    return result.responseBody ?? null;
+  }
+
   /** Used by WalletService.topUp for a card-charge / one-off virtual account top-up reference. */
   async initializeTransaction(params: InitializeTransactionParams): Promise<InitializeTransactionResult> {
     if (this.isMockMode) {
@@ -685,6 +694,13 @@ export class MonnifyService {
 
     const eventType = String(parsed?.eventType ?? '').toUpperCase();
     const data = parsed?.eventData ?? parsed?.data ?? {};
+
+    if (eventType === 'SETTLEMENT') {
+      // Watch only: keep what Monnify sent, then confirm each pending top-up against the API.
+      if (trusted) await this.prisma.monnifySettlementEvent.create({ data: { payload: parsed } });
+      void this.walletService.checkSettlements().catch((e) => this.logger.warn(`Settlement check failed: ${(e as Error).message}`));
+      return { received: true, handled: 'SETTLEMENT' };
+    }
 
     if (eventType.includes('DISBURSEMENT')) {
       const reference: string | undefined = data.reference ?? data.transactionReference;
