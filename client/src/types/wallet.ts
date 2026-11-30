@@ -4,7 +4,10 @@ export interface WalletBalance {
   workspaceId: string
   /** Confirmed credits − (completed + in-flight debits). */
   balance: number
+  /** The part of the balance that is also in the payout wallet. */
   readyToSend: number
+  /** Balance on record that has not reached the payout wallet. */
+  awaitingWallet: number
   clearing: number
   confirmedCredits: number
   completedDebits: number

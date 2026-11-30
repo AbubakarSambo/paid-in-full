@@ -15,6 +15,9 @@ export const PAID_TOLERANCE = 0.5;
 /** A NOT_FOUND status answer only proves "never sent" once the leg has been quiet this long. */
 export const NOT_FOUND_GRACE_MS = 2 * 60 * 1000;
 
+/** In-flight legs younger than this are assumed not yet taken out of the live payout wallet. */
+export const RESERVED_WINDOW_MS = 10 * 60 * 1000;
+
 /** Monnify takes its charge from the payout wallet on top of each transfer (₦20–₦40 seen live). */
 export const TRANSFER_FEE_BUFFER = 50;
 

@@ -29,8 +29,6 @@ import { NotificationsService } from '../notifications/notifications.service';
 import { SecurityService } from '../security/security.service';
 
 const CHUNK_SIZE = 5;
-/** In-flight legs younger than this are assumed not yet taken out of the live wallet balance. */
-const RESERVED_WINDOW_MS = 10 * 60 * 1000;
 const IDEMPOTENCY_ACTION = 'BATCH_DISBURSE';
 
 export interface WhtAccount {
@@ -169,7 +167,7 @@ export class DisbursementService {
     const cover =
       live.available === null
         ? null
-        : payoutWalletCover(evaluation.total, evaluation.transferCount, live.available, await this.reservedInFlight(this.prisma));
+        : payoutWalletCover(evaluation.total, evaluation.transferCount, live.available, await this.wallet.reservedInFlight());
     const readyToSend = cover ? Math.min(balance.readyToSend, cover.sendable) : balance.readyToSend;
     const ledgerShort = evaluation.total > balance.readyToSend;
     const walletShort = !ledgerShort && !!cover && !cover.covered;
@@ -263,15 +261,6 @@ export class DisbursementService {
     return { lines, total, whtTotal, errors, transferCount: groups.size };
   }
 
-  /** Money already promised to transfers still in flight, across every workspace (the Monnify wallet is shared). */
-  private async reservedInFlight(db: Prisma.TransactionClient | PrismaService) {
-    const sum = await db.batchItemPayout.aggregate({
-      where: { status: { in: ['PENDING', 'PROCESSING'] }, createdAt: { gte: new Date(Date.now() - RESERVED_WINDOW_MS) } },
-      _sum: { amount: true },
-    });
-    return toNum(sum._sum.amount);
-  }
-
   // ─── Disburse ─────────────────────────────────────────────────────────────
 
   async disburse(user: CurrentUserData, batchId: string, dto: DisburseBatchDto) {
@@ -344,7 +333,7 @@ export class DisbursementService {
     if (liveBalance !== null && evaluation.total > 0) {
       // Serialises payout planning across workspaces so two runs cannot both claim the same money.
       await tx.$queryRaw`SELECT 1 AS ok FROM pg_advisory_xact_lock(hashtext('payout-wallet'))`;
-      const cover = payoutWalletCover(evaluation.total, evaluation.transferCount, liveBalance, await this.reservedInFlight(tx));
+      const cover = payoutWalletCover(evaluation.total, evaluation.transferCount, liveBalance, await this.wallet.reservedInFlight(tx));
       if (!cover.covered) {
         const sendable = Math.min(balance.readyToSend, cover.sendable);
         throw new ShortfallError(

@@ -18,7 +18,7 @@ export class WalletController {
 
   @Get('balance')
   getBalance(@CurrentUser('workspaceId') workspaceId: string) {
-    return this.walletService.getBalance(workspaceId);
+    return this.walletService.getDisplayBalance(workspaceId);
   }
 
   @Get('ledger')
