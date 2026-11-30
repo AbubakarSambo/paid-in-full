@@ -1095,8 +1095,23 @@ model WalletTopup {
   // Lovable migration additions
   rawPayload Json? @map("raw_payload")
 
+  // Settlement watch: when Monnify reports the money released to the payout wallet. Informational only.
+  settledAt           DateTime? @map("settled_at")
+  settlementStatus    String?   @map("settlement_status")
+  settlementCheckedAt DateTime? @map("settlement_checked_at")
+  settlementResponse  Json?     @map("settlement_response")
+
   @@index([workspaceId, createdAt])
   @@map("wallet_topups")
+}
+
+/// Raw SETTLEMENT notifications from Monnify, kept to learn what they contain.
+model MonnifySettlementEvent {
+  id         String   @id @default(uuid())
+  payload    Json
+  receivedAt DateTime @default(now()) @map("received_at")
+
+  @@map("monnify_settlement_events")
 }
 
 model WalletSweep {
