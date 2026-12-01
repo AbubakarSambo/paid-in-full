@@ -32,6 +32,7 @@ export const queueApi = {
           search: q.search || undefined,
           urgentOnly: q.urgentOnly || undefined,
           noTinOnly: q.noTinOnly || undefined,
+          sort: q.sort,
         },
       })
       .then((r) => r.data),

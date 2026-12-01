@@ -149,8 +149,8 @@ export class QueueService {
       this.prisma.queueItem.findMany({
         where: { workspaceId, status: 'PENDING' },
         include: ITEM_LIST_INCLUDE,
-        // Newest first (urgent pinned), by when the line was queued, not its transaction date.
-        orderBy: [{ isUrgent: 'desc' }, { createdAt: 'desc' }],
+        // Urgent pinned, then by when the line was queued (not its transaction date); oldest first by default.
+        orderBy: [{ isUrgent: 'desc' }, { createdAt: query.sort === 'newest' ? 'desc' : 'asc' }],
       }),
       this.prisma.queueItem.count({ where: { workspaceId, status: 'REJECTED' } }),
     ]);
@@ -233,12 +233,11 @@ export class QueueService {
       createdAt: i.createdAt,
     });
 
+    // Only categories with something queued (after filters) get a lane.
     const lanes = categories
-      .filter((c) => c.isActive || visible.some((i) => i.payCategoryId === c.id))
-      .map((c) => {
-        const laneItems = visible.filter((i) => i.payCategoryId === c.id);
-        return this.buildLane(c, laneItems, mapItem, utilisation);
-      });
+      .map((c) => ({ category: c, items: visible.filter((i) => i.payCategoryId === c.id) }))
+      .filter((l) => l.items.length > 0)
+      .map((l) => this.buildLane(l.category, l.items, mapItem, utilisation));
     const uncategorised = visible.filter((i) => !i.payCategoryId || !categories.some((c) => c.id === i.payCategoryId));
     if (uncategorised.length) {
       lanes.push(this.buildLane({ id: null, name: 'Uncategorised', color: '#94A3B8' }, uncategorised, mapItem, utilisation));

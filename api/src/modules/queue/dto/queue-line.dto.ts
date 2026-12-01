@@ -6,6 +6,7 @@ import {
   IsArray,
   IsBoolean,
   IsDateString,
+  IsIn,
   IsNumber,
   IsOptional,
   IsString,
@@ -259,6 +260,11 @@ export class QueueQueryDto {
   @Transform(({ obj, key }) => obj[key] === true || obj[key] === 'true' || obj[key] === '1')
   @IsBoolean()
   noTinOnly?: boolean;
+
+  @ApiPropertyOptional({ enum: ['oldest', 'newest'], description: 'By when queued; urgent lines stay on top. Default oldest.' })
+  @IsOptional()
+  @IsIn(['oldest', 'newest'])
+  sort?: 'oldest' | 'newest';
 }
 
 export class CsvTextDto {

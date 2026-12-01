@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from 'react-router-dom'
 import { toast } from 'sonner'
-import { Ban, Download, LayoutGrid, List, MoreHorizontal, Package, Plus, Repeat, Search, Table2, Upload, Zap, UserX } from 'lucide-react'
+import { ArrowUpDown, Ban, Download, LayoutGrid, List, MoreHorizontal, Package, Plus, Repeat, Search, Table2, Upload, Zap, UserX } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/dialog'
 import { Popover } from '@/components/shared/Popover'
@@ -56,6 +56,7 @@ export default function QueuePage() {
   const [noTinOnly, setNoTinOnly] = useState(false)
   const [view, setView] = usePersistentState<'list' | 'card'>('pif.queue.view', 'list')
   const [collapsed, setCollapsed] = usePersistentState<Record<string, boolean>>('pif.queue.collapsed', {})
+  const [sort, setSort] = usePersistentState<'oldest' | 'newest'>('pif.queue.sort', 'oldest')
   const [quickAdd, setQuickAdd] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
 
@@ -75,7 +76,7 @@ export default function QueuePage() {
   const [approving, setApproving] = useState<string | null>(null)
   const [warning, setWarning] = useState<{ group: SelectionGroup; projections: BudgetProjection[] } | null>(null)
 
-  const query = { search: debounced, urgentOnly, noTinOnly }
+  const query = { search: debounced, urgentOnly, noTinOnly, sort }
   const { data, isLoading, isError, error } = useQuery({ queryKey: queueKeys.lanes(query), queryFn: () => queueApi.lanes(query) })
 
   // Index every visible item by id → lane, so the selection bar can group per category.
@@ -289,6 +290,13 @@ export default function QueuePage() {
         >
           <UserX size={13} /> No TIN <span className="tabular-nums">{counts.noTinPhone}</span>
         </button>
+        <button
+          onClick={() => setSort((s) => (s === 'oldest' ? 'newest' : 'oldest'))}
+          title="Change the order. Urgent items always stay on top."
+          className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-border px-3 text-xs font-semibold uppercase tracking-wider text-text-dim hover:border-gold/50"
+        >
+          <ArrowUpDown size={13} /> {sort === 'oldest' ? 'Oldest first' : 'Newest first'}
+        </button>
         <Button size="sm" variant="outline" className="h-10" onClick={() => setRecurringOpen(true)}>
           <Repeat size={14} /> Recurring
         </Button>
@@ -372,7 +380,7 @@ export default function QueuePage() {
           })}
           {data && data.lanes.length === 0 && (
             <div className="rounded-2xl border border-border bg-card p-8 text-center text-sm text-text-dim">
-              No payment categories yet. Add one to start queueing bills.
+              {data.itemCount === 0 ? 'Nothing in the queue.' : 'No queued items match your search or filters.'}
             </div>
           )}
           {perms.isAdmin && <AddCategoryCard />}

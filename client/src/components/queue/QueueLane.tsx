@@ -42,10 +42,10 @@ function Checkbox({ checked, indeterminate, onChange, disabled }: { checked: boo
   )
 }
 
-function RowActions({ item, h, canPost, canApprove, compact }: { item: QueueListItem; h: LaneHandlers; canPost: boolean; canApprove: boolean; compact?: boolean }) {
+function RowActions({ item, h, canPost, canApprove }: { item: QueueListItem; h: LaneHandlers; canPost: boolean; canApprove: boolean }) {
   const btn = 'rounded-md p-1.5 text-text-dim hover:bg-surface3 hover:text-foreground transition-colors'
   return (
-    <div className={cn('flex items-center gap-0.5', !compact && 'sm:opacity-0 sm:group-hover:opacity-100 transition-opacity')}>
+    <div className="flex items-center gap-0.5">
       <button className={btn} title="View / comment" onClick={(e) => (e.stopPropagation(), h.onView(item))}>
         <Eye size={14} />
       </button>
@@ -210,46 +210,44 @@ function BundleCard({ bundle, selected, onSelect, h, canPost, canApprove }: {
   )
 }
 
-function CardTile({ item, bundle, selected, onSelect, h, canApprove }: {
-  item?: QueueListItem
-  bundle?: QueueBundleEntry
+function CardTile({ item, selected, onSelect, h, canPost, canApprove }: {
+  item: QueueListItem
   selected: boolean
   onSelect: (on: boolean) => void
   h: LaneHandlers
+  canPost: boolean
   canApprove: boolean
 }) {
-  const first = item ?? bundle!.items[0]
-  const title = item ? item.description : bundle!.bundleLabel || 'Bundle'
-  const total = item ? item.total : bundle!.total
-  const req = first.requisition
+  const req = item.requisition
   return (
     <div
       className={cn(
         'flex cursor-pointer flex-col gap-2 rounded-xl border border-border bg-surface2/40 p-3 hover:border-gold/40 transition-colors',
         selected && 'border-gold/60 bg-gold/5',
       )}
-      onClick={() => h.onView(first)}
+      onClick={() => h.onView(item)}
     >
       <div className="flex items-center justify-between gap-2">
-        <span className="font-mono text-[11px] text-text-muted">#{first.shortId}</span>
+        <span className="font-mono text-[11px] text-text-muted">#{item.shortId}</span>
         <Checkbox checked={selected} onChange={onSelect} disabled={!canApprove} />
       </div>
-      <div className="line-clamp-2 text-sm font-medium">{title}</div>
-      <div className="truncate text-xs text-text-dim">
-        {item ? item.vendorName : `${bundle!.itemCount} sub-items · ${bundle!.vendorCount} vendors`}
-      </div>
+      <div className="line-clamp-2 text-sm font-medium">{item.description}</div>
+      <div className="truncate text-xs text-text-dim">{item.vendorName}</div>
       <div className="flex flex-wrap gap-1">
-        {item ? <ItemMeta item={item} /> : <Chip tone="gold">Bundle · {bundle!.itemCount}</Chip>}
+        <ItemMeta item={item} />
       </div>
-      {(req?.requesterName || first.requestedByName) && (
+      {(req?.requesterName || item.requestedByName) && (
         <div className="truncate text-[11px] text-text-muted">
-          Req by {req?.requesterName ?? first.requestedByName}
-          {first.createdByName ? ` · Ap… ${first.createdByName}` : ''}
+          Req by {req?.requesterName ?? item.requestedByName}
+          {item.createdByName ? ` · Ap… ${item.createdByName}` : ''}
         </div>
       )}
       <div className="mt-auto flex items-end justify-between">
-        <span className="text-[11px] text-text-muted">{shortDate(first.date)}</span>
-        <span className="text-base font-bold tabular-nums">{formatNaira(total)}</span>
+        <span className="text-[11px] text-text-muted">{shortDate(item.date)}</span>
+        <span className="text-base font-bold tabular-nums">{formatNaira(item.total)}</span>
+      </div>
+      <div className="flex justify-end border-t border-border/60 pt-1">
+        <RowActions item={item} h={h} canPost={canPost} canApprove={canApprove} />
       </div>
     </div>
   )
@@ -307,31 +305,24 @@ export function QueueLaneView(props: Props) {
             </div>
           ) : (
             <div className="grid grid-cols-1 gap-2 p-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-              {lane.entries.map((e) => {
-                if (e.type === 'item') {
-                  return (
-                    <CardTile
-                      key={e.item.id}
-                      item={e.item}
-                      selected={selected.has(e.item.id)}
-                      onSelect={(v) => onSelect([e.item.id], v)}
-                      h={h}
-                      canApprove={canApprove}
-                    />
-                  )
-                }
-                const ids = e.items.map((i) => i.id)
-                return (
+              {lane.entries.map((e) =>
+                e.type === 'item' ? (
                   <CardTile
-                    key={e.bundleId}
-                    bundle={e}
-                    selected={ids.every((id) => selected.has(id))}
-                    onSelect={(v) => onSelect(ids, v)}
+                    key={e.item.id}
+                    item={e.item}
+                    selected={selected.has(e.item.id)}
+                    onSelect={(v) => onSelect([e.item.id], v)}
                     h={h}
+                    canPost={canPost}
                     canApprove={canApprove}
                   />
-                )
-              })}
+                ) : (
+                  // Bundles expand in place so each line can be opened or deleted, as in list view.
+                  <div key={e.bundleId} className="col-span-full -mx-2">
+                    <BundleCard bundle={e} selected={selected} onSelect={onSelect} h={h} canPost={canPost} canApprove={canApprove} />
+                  </div>
+                ),
+              )}
             </div>
           )}
         </div>
