@@ -86,6 +86,7 @@ export interface QueueQuery {
   search?: string
   urgentOnly?: boolean
   noTinOnly?: boolean
+  sort?: 'oldest' | 'newest'
 }
 
 export interface QueueAttachment {
