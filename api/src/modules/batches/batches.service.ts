@@ -140,8 +140,9 @@ export class BatchesService {
         ready: summaries.filter((b) => b.isReady).length,
         paid: summaries.filter((b) => b.payoutStatus === 'SUCCESS').length,
       },
-      batches: filtered.filter((b) => b.payoutStatus !== 'SUCCESS'),
+      batches: filtered.filter((b) => b.payoutStatus !== 'SUCCESS' && b.payoutStatus !== 'CANCELLED'),
       paidBatches: filtered.filter((b) => b.payoutStatus === 'SUCCESS'),
+      cancelledBatches: filtered.filter((b) => b.payoutStatus === 'CANCELLED'),
     };
   }
 

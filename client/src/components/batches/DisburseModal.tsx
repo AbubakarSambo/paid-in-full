@@ -17,7 +17,10 @@ import {
 } from '@/lib/api/batches'
 import { walletKeys } from '@/lib/api/wallet'
 import { useWalletSummary } from '@/components/layout/hooks'
-import type { BatchLine, DisbursePreview, DisbursePreviewInput, DisburseResult, LineResultLabel } from '@/types/batches'
+import { PinInput } from '@/components/shared/PinInput'
+import { useAuthStore } from '@/stores/authStore'
+import type { BatchLine, DisbursePreview, DisbursePreviewInput, DisburseResult, DisburseResultLine, LineResultLabel } from '@/types/batches'
+import { PayoutProgress, type SentLine } from './PayoutProgress'
 import { MicroLabel, Sheet, kobo, naira, nairaExact, parseAmount } from './shared'
 
 type Phase = 'select' | 'confirm' | 'sending' | 'recovering' | 'result'
@@ -27,6 +30,8 @@ const NOT_FOUND_SETTLE_MS = 60_000
 const RECOVERY_POLL_MS = 3_000
 const AWAITING_POLL_MS = 5_000
 const AWAITING_POLL_MAX_MS = 120_000
+/** Reading progress while sending. The API allows 60 calls a minute to this endpoint. */
+const PROGRESS_POLL_MS = 4_000
 
 interface Props {
   batchId: string
@@ -46,6 +51,7 @@ export function DisburseModal({ batchId, batchRef, onClose, resumeClientRequestI
   const [phase, setPhase] = useState<Phase>(resumeClientRequestId ? 'recovering' : 'select')
   const { data: walletSummary } = useWalletSummary()
   const mockRail = walletSummary?.mockMode === true
+  const email = useAuthStore((s) => s.user?.email)
 
   const detailQ = useQuery({ queryKey: batchKeys.detail(batchId), queryFn: () => batchesApi.get(batchId), enabled: !resumeClientRequestId })
   const pinQ = useQuery({ queryKey: ['me', 'pin'], queryFn: disburseAuthApi.pinStatus })
@@ -120,7 +126,8 @@ export function DisburseModal({ batchId, batchRef, onClose, resumeClientRequestI
   // ─── Sending / recovery ───
   const [result, setResult] = useState<DisburseResult | null>(null)
   const [recoveryNote, setRecoveryNote] = useState<string | null>(null)
-  const [sentLines, setSentLines] = useState<Array<{ vendorName: string; amount: number }>>([])
+  const [sentLines, setSentLines] = useState<SentLine[]>([])
+  const [outcomes, setOutcomes] = useState<Map<string, DisburseResultLine>>(new Map())
   const firstNotFoundAt = useRef<number | null>(null)
   const awaitingSince = useRef<number | null>(null)
   const [awaitingPollStopped, setAwaitingPollStopped] = useState(false)
@@ -145,7 +152,8 @@ export function DisburseModal({ batchId, batchRef, onClose, resumeClientRequestI
   const submit = async () => {
     if (!canSubmit || !request || !preview) return
     setSubmitError(null)
-    setSentLines(preview.lines.filter((l) => l.status === 'OK').map((l) => ({ vendorName: l.vendorName, amount: l.amount })))
+    setSentLines(preview.lines.filter((l) => l.status === 'OK').map((l) => ({ itemId: l.itemId, vendorName: l.vendorName, amount: l.amount })))
+    setOutcomes(new Map())
     inflightStore.save({ batchId, batchRef, clientRequestId, startedAt: Date.now() })
     setPhase('sending')
     try {
@@ -176,6 +184,28 @@ export function DisburseModal({ batchId, batchRef, onClose, resumeClientRequestI
       previewQ.refetch()
     }
   }
+
+  // While the send request is open, read each line's outcome so far. Display only: the request's own
+  // answer still decides what happens next.
+  useEffect(() => {
+    if (phase !== 'sending') return
+    let cancelled = false
+    let timer: ReturnType<typeof setTimeout>
+    const tick = async () => {
+      try {
+        const r = await batchesApi.recovery(batchId, clientRequestId)
+        if (!cancelled && r.found) setOutcomes(new Map(r.lines.map((l) => [l.itemId, l])))
+      } catch {
+        /* keep what is already shown */
+      }
+      if (!cancelled) timer = setTimeout(tick, PROGRESS_POLL_MS)
+    }
+    timer = setTimeout(tick, PROGRESS_POLL_MS / 2)
+    return () => {
+      cancelled = true
+      clearTimeout(timer)
+    }
+  }, [phase, batchId, clientRequestId])
 
   // Poll the recovery endpoint while recovering.
   useEffect(() => {
@@ -380,7 +410,11 @@ export function DisburseModal({ batchId, batchRef, onClose, resumeClientRequestI
             <Label required>Type the total to confirm</Label>
             <Input
               inputMode="decimal"
+              name="disbursement-total"
               autoComplete="off"
+              data-1p-ignore
+              data-lpignore="true"
+              data-bwignore="true"
               placeholder={nairaExact(preview.total)}
               value={typed}
               onChange={(e) => setTyped(e.target.value)}
@@ -403,10 +437,9 @@ export function DisburseModal({ batchId, batchRef, onClose, resumeClientRequestI
                 </div>
               ) : (
                 <>
-                  <Input
-                    type="password"
-                    inputMode="numeric"
-                    autoComplete="off"
+                  <PinInput
+                    name="disbursement-pin"
+                    aria-label="Disbursement PIN"
                     maxLength={8}
                     value={pin}
                     disabled={pinLocked}
@@ -427,6 +460,8 @@ export function DisburseModal({ batchId, batchRef, onClose, resumeClientRequestI
             {needsPassword && (
               <div className="space-y-1.5">
                 <Label required>Account password</Label>
+                {/* Tells a password manager where the email goes, so it is not typed into a visible box. */}
+                <input type="text" autoComplete="username" value={email ?? ''} readOnly tabIndex={-1} aria-hidden className="sr-only" />
                 <Input type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />
                 <p className="text-xs text-text-dim">This workspace requires re-authentication to disburse.</p>
               </div>
@@ -445,14 +480,7 @@ export function DisburseModal({ batchId, batchRef, onClose, resumeClientRequestI
             </div>
           </div>
           <DoNotClose />
-          <ul className="divide-y divide-border rounded-xl border border-border">
-            {sentLines.map((l, i) => (
-              <li key={i} className="flex items-center justify-between gap-3 px-3 py-2 text-sm">
-                <span className="truncate">{l.vendorName}</span>
-                <span className="font-mono tabular-nums text-text-dim">{nairaExact(l.amount)}</span>
-              </li>
-            ))}
-          </ul>
+          <PayoutProgress lines={sentLines} outcomes={outcomes} />
         </div>
       )}
 
