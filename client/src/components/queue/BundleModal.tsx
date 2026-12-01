@@ -175,44 +175,43 @@ export function BundleModal({
             <div className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-text-dim">Sub-items</div>
             <div className="space-y-2">
               {rows.map((r, idx) => (
-                <div key={r.key} className="grid grid-cols-2 gap-2 rounded-xl border border-border p-2 md:grid-cols-12 md:items-center">
-                  <div className="col-span-2 md:col-span-3">
-                    <VendorPicker value={r.vendor?.id} blockNoBank onChange={(v) => setRow(r.key, { vendor: v })} placeholder="Vendor…" />
+                <div key={r.key} className="space-y-2 rounded-xl border border-border p-2">
+                  {/* Input renders its own wrapper, so grid spans sit on a div around it. */}
+                  <div className="grid gap-2 md:grid-cols-12 md:items-center">
+                    <div className="md:col-span-4">
+                      <VendorPicker value={r.vendor?.id} blockNoBank onChange={(v) => setRow(r.key, { vendor: v })} placeholder="Vendor…" />
+                    </div>
+                    <div className="md:col-span-5">
+                      <Input placeholder="Description" value={r.description} onChange={(e) => setRow(r.key, { description: e.target.value })} />
+                    </div>
+                    <div className="md:col-span-3">
+                      <StockSelect
+                        onPick={(s) =>
+                          setRow(r.key, { description: s.description || s.name, unitName: s.unitName ?? '', unitAmount: String(Number(s.unitAmount) || '') })
+                        }
+                      />
+                    </div>
                   </div>
-                  {/* Input renders its own wrapper, so the grid span has to sit on a div around it. */}
-                  <div className="col-span-2 md:col-span-3">
-                    <Input placeholder="Description" value={r.description} onChange={(e) => setRow(r.key, { description: e.target.value })} />
-                  </div>
-                  <div className="col-span-2 md:col-span-2">
-                    <StockSelect
-                      onPick={(s) =>
-                        setRow(r.key, { description: s.description || s.name, unitName: s.unitName ?? '', unitAmount: String(Number(s.unitAmount) || '') })
-                      }
-                    />
-                  </div>
-                  <div className="md:col-span-1">
-                    <Input className="px-2" type="number" step="any" placeholder="Qty" value={r.units} onChange={(e) => setRow(r.key, { units: e.target.value })} />
-                  </div>
-                  <div className="md:col-span-1">
-                    <UnitNameSelect value={r.unitName} onChange={(u) => setRow(r.key, { unitName: u })} />
-                  </div>
-                  <div className="md:col-span-1">
-                    <Input
-                      className="px-2"
-                      type="number"
-                      step="any"
-                      placeholder="Price"
-                      value={r.unitAmount}
-                      onChange={(e) => setRow(r.key, { unitAmount: e.target.value })}
-                    />
-                  </div>
-                  <div className="flex items-center justify-end gap-1 md:col-span-1">
-                    <span className="text-sm font-semibold tabular-nums">{formatNaira(rowTotal(r))}</span>
-                    {rows.length > 1 && (
-                      <button className="p-1 text-text-dim hover:text-red" onClick={() => setRows((rs) => rs.filter((x) => x.key !== r.key))} aria-label={`Remove row ${idx + 1}`}>
-                        <X size={14} />
-                      </button>
-                    )}
+                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                    <Field label="Qty">
+                      <Input type="number" step="any" min={0} value={r.units} onChange={(e) => setRow(r.key, { units: e.target.value })} />
+                    </Field>
+                    <Field label="Unit">
+                      <UnitNameSelect value={r.unitName} onChange={(u) => setRow(r.key, { unitName: u })} />
+                    </Field>
+                    <Field label="Unit price">
+                      <Input type="number" step="any" min={0} value={r.unitAmount} onChange={(e) => setRow(r.key, { unitAmount: e.target.value })} />
+                    </Field>
+                    <Field label="Total">
+                      <div className="flex h-11 items-center justify-between gap-1">
+                        <span className="text-sm font-semibold tabular-nums">{formatNaira(rowTotal(r))}</span>
+                        {rows.length > 1 && (
+                          <button type="button" className="p-1 text-text-dim hover:text-red" onClick={() => setRows((rs) => rs.filter((x) => x.key !== r.key))} aria-label={`Remove row ${idx + 1}`}>
+                            <X size={14} />
+                          </button>
+                        )}
+                      </div>
+                    </Field>
                   </div>
                 </div>
               ))}
