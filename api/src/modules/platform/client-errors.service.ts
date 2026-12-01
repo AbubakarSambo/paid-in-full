@@ -2,13 +2,15 @@ import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { paginate, PaginationDto } from '../../common';
 import { CreateClientErrorDto } from './dto/create-client-error.dto';
+import { toClientErrorRecord } from './client-error-record';
 
 @Injectable()
 export class ClientErrorsService {
   constructor(private readonly prisma: PrismaService) {}
 
-  async create(dto: CreateClientErrorDto) {
-    return this.prisma.clientError.create({ data: dto });
+  async create(dto: CreateClientErrorDto, userAgent?: string) {
+    await this.prisma.clientError.create({ data: toClientErrorRecord(dto, userAgent) });
+    return { recorded: true };
   }
 
   async list(query: PaginationDto) {
