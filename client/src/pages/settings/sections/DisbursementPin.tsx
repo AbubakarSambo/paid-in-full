@@ -5,6 +5,7 @@ import { KeyRound, ShieldCheck, ShieldAlert } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { PinInput } from '@/components/shared/PinInput'
 import { apiError, meApi } from '@/lib/api/shell'
 import { useAuthStore } from '@/stores/authStore'
 import { cn } from '@/lib/utils'
@@ -17,6 +18,7 @@ const PIN_RE = /^\d{4,8}$/
 export default function DisbursementPin() {
   const qc = useQueryClient()
   const updateUser = useAuthStore((s) => s.updateUser)
+  const email = useAuthStore((s) => s.user?.email)
   const { data: status, isLoading } = useQuery({ queryKey: ['me', 'pin'], queryFn: meApi.pinStatus })
   const [mode, setMode] = useState<Mode>(null)
   const [current, setCurrent] = useState('')
@@ -101,22 +103,23 @@ export default function DisbursementPin() {
           {mode === 'change' && (
             <div className="space-y-2 sm:col-span-2">
               <Label htmlFor="pin-cur">Current PIN</Label>
-              <Input id="pin-cur" type="password" inputMode="numeric" autoComplete="off" value={current} onChange={(e) => setCurrent(digits(e.target.value))} />
+              <PinInput id="pin-cur" value={current} onChange={(e) => setCurrent(digits(e.target.value))} />
             </div>
           )}
           {mode === 'reset' && (
             <div className="space-y-2 sm:col-span-2">
               <Label htmlFor="pin-pw">Account password</Label>
+              <input type="text" autoComplete="username" value={email ?? ''} readOnly tabIndex={-1} aria-hidden className="sr-only" />
               <Input id="pin-pw" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />
             </div>
           )}
           <div className="space-y-2">
             <Label htmlFor="pin-new">New PIN (4–8 digits)</Label>
-            <Input id="pin-new" type="password" inputMode="numeric" autoComplete="off" value={pin} onChange={(e) => setPin(digits(e.target.value))} />
+            <PinInput id="pin-new" value={pin} onChange={(e) => setPin(digits(e.target.value))} />
           </div>
           <div className="space-y-2">
             <Label htmlFor="pin-confirm">Confirm PIN</Label>
-            <Input id="pin-confirm" type="password" inputMode="numeric" autoComplete="off" value={confirm} onChange={(e) => setConfirm(digits(e.target.value))} />
+            <PinInput id="pin-confirm" value={confirm} onChange={(e) => setConfirm(digits(e.target.value))} />
           </div>
           <div className="flex justify-end gap-3 sm:col-span-2">
             <Button type="button" variant="outline" onClick={close}>
