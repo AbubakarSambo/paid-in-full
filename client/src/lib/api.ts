@@ -37,7 +37,17 @@ api.interceptors.response.use(
 )
 
 // ---------- Client errors ----------
+const REPEAT_MS = 30_000
+const recentReports = new Map<string, number>()
+
 export const clientErrorsApi = {
-  report: (payload: Record<string, unknown>) =>
-    api.post('/client-errors', payload).catch(() => undefined),
+  /** Never throws. The same error is sent at most once in 30 seconds. */
+  report: (payload: { message: string; stack?: string; url?: string; type?: string; componentStack?: string | null }) => {
+    const now = Date.now()
+    for (const [key, at] of recentReports) if (now - at >= REPEAT_MS) recentReports.delete(key)
+    const key = `${payload.message}::${payload.stack?.slice(0, 200) ?? ''}`
+    if (recentReports.has(key)) return Promise.resolve(undefined)
+    recentReports.set(key, now)
+    return api.post('/client-errors', payload).catch(() => undefined)
+  },
 }
