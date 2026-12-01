@@ -1,4 +1,4 @@
-import { Controller, Get, Post, Body, Query, UseGuards } from '@nestjs/common';
+import { Controller, Get, Post, Body, Query, Headers, UseGuards } from '@nestjs/common';
 import { ApiTags, ApiOperation } from '@nestjs/swagger';
 import { ClientErrorsService } from './client-errors.service';
 import { CreateClientErrorDto } from './dto';
@@ -12,8 +12,8 @@ export class ClientErrorsController {
   @Public()
   @Post()
   @ApiOperation({ summary: 'Record a frontend error caught by the client app (public, unauthenticated)' })
-  async create(@Body() dto: CreateClientErrorDto) {
-    return this.clientErrorsService.create(dto);
+  async create(@Body() dto: CreateClientErrorDto, @Headers('user-agent') userAgent?: string) {
+    return this.clientErrorsService.create(dto, userAgent);
   }
 
   @UseGuards(PlatformAdminGuard)
