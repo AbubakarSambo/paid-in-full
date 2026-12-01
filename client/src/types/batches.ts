@@ -54,6 +54,7 @@ export interface BatchListResponse {
   counts: { all: number; ready: number; paid: number }
   batches: BatchSummary[]
   paidBatches: BatchSummary[]
+  cancelledBatches?: BatchSummary[]
 }
 
 export interface PayoutLeg {

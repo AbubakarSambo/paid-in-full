@@ -44,7 +44,7 @@ export default function BatchesPage() {
     }
   }
   const [expanded, setExpanded] = useState<Set<string>>(new Set())
-  const [paidOpen, setPaidOpen] = useState(false)
+  const [closedOpen, setClosedOpen] = useState(false)
   const [reconcileOpen, setReconcileOpen] = useState(false)
   const [expenseOpen, setExpenseOpen] = useState(false)
   const [exporting, setExporting] = useState(false)
@@ -96,7 +96,9 @@ export default function BatchesPage() {
     { key: 'ready', label: 'Ready', count: data?.counts.ready },
     { key: 'paid', label: 'Paid', count: data?.counts.paid },
   ]
-  const showPaid = filter === 'paid' || paidOpen
+  // Paid and cancelled batches are history: out of the working list, one click away. A search opens them.
+  const closed = [...(data?.paidBatches ?? []), ...(data?.cancelledBatches ?? [])]
+  const showClosed = closedOpen || !!debounced
 
   return (
     <div className="space-y-6">
@@ -195,15 +197,14 @@ export default function BatchesPage() {
         )
       )}
 
-      {data && data.paidBatches.length > 0 && (
+      {data && filter === 'paid' && data.paidBatches.length > 0 && renderBatches(data.paidBatches)}
+      {data && filter === 'all' && closed.length > 0 && (
         <div className="space-y-3">
-          {filter !== 'paid' && (
-            <button onClick={() => setPaidOpen((o) => !o)} className="flex items-center gap-2" aria-expanded={showPaid}>
-              <MicroLabel>Paid batches ({data.paidBatches.length})</MicroLabel>
-              <ChevronDown size={14} className={cn('text-text-dim transition-transform', showPaid && 'rotate-180')} />
-            </button>
-          )}
-          {showPaid && renderBatches(data.paidBatches)}
+          <button onClick={() => setClosedOpen((o) => !o)} className="flex items-center gap-2" aria-expanded={showClosed}>
+            <MicroLabel>Closed batches ({closed.length})</MicroLabel>
+            <ChevronDown size={14} className={cn('text-text-dim transition-transform', showClosed && 'rotate-180')} />
+          </button>
+          {showClosed && renderBatches(closed)}
         </div>
       )}
       {data && filter === 'paid' && !data.paidBatches.length && (
