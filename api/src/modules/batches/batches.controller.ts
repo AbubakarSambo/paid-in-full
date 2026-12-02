@@ -122,6 +122,13 @@ export class BatchesController {
     return this.batches.cancelBatch(user, id, dto);
   }
 
+  @Post(':id/mark-paid-outside')
+  @RequireCapability(Capability.PAY)
+  @ApiOperation({ summary: 'Record untouched lines as already paid from the bank (no money moves)' })
+  markPaidOutside(@CurrentUser() user: CurrentUserData, @Param('id', ParseUUIDPipe) id: string) {
+    return this.batches.markPaidOutside(user, id);
+  }
+
   @Delete(':id')
   @RequireCapability(Capability.ADMIN)
   @ApiOperation({ summary: 'Delete an untouched batch (no payout attempt ever); nothing returns to the queue' })
