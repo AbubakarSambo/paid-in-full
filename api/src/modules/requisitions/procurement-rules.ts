@@ -8,13 +8,13 @@ export const RECEIPT_OVERDUE_DAYS = 7;
 export const RECEIPT_BLOCK_ROLLOUT_AT = new Date('2026-11-20T16:00:00Z');
 const DAY_MS = 86_400_000;
 
-export const APPROVAL_ROLES = ['accountant', 'procurement_head', 'general_manager'] as const;
+/** Two responsibilities, both must approve. (General Manager was retired Dec 2026; old rows are ignored.) */
+export const APPROVAL_ROLES = ['accountant', 'procurement_head'] as const;
 export type ApprovalRole = (typeof APPROVAL_ROLES)[number];
 
 export const APPROVAL_ROLE_LABEL: Record<ApprovalRole, string> = {
   accountant: 'Accountant',
   procurement_head: 'Head of Procurement',
-  general_manager: 'General Manager',
 };
 
 export function isApprovalRole(value: unknown): value is ApprovalRole {
@@ -28,9 +28,9 @@ export function parseThreshold(raw: unknown): number {
   return Number.isFinite(n) && n > 0 ? n : DEFAULT_SECOND_APPROVAL_ABOVE;
 }
 
-/** Each line is approved on its own amount; bundle lines are never added together for this rule. */
-export function requiredApprovalCount(total: number | null | undefined, threshold = DEFAULT_SECOND_APPROVAL_ABOVE): 2 | 3 {
-  return Number(total ?? 0) > threshold ? 3 : 2;
+/** Every request needs both responsibilities, whatever the amount (the old limit no longer applies). */
+export function requiredApprovalCount(_total?: number | null, _threshold?: number): number {
+  return APPROVAL_ROLES.length;
 }
 
 export interface ApprovalRow {
