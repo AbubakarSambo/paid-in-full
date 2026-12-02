@@ -13,7 +13,7 @@ import { UnitNameSelect } from '@/components/shared/UnitNameSelect'
 import { DescriptionRulesHint } from '@/components/shared/DescriptionRulesHint'
 import { formatNaira, toNumber } from '@/lib/money'
 import { formatDateTime } from '@/lib/utils'
-import { apiErrorMessage, queueApi, queueKeys } from '@/lib/api/queue'
+import { apiErrorMessage, queueApi, queueKeys, uploadQueueFiles } from '@/lib/api/queue'
 import type { QueueItemDetail, UpdateQueueItemPayload } from '@/types/queue'
 import { Chip, Field, ModalFooter, isoDate } from './common'
 import { AiTidyInline, WhtBox, saveBlob } from './helpers'
@@ -144,9 +144,10 @@ export function ItemDetailsModal({
   })
 
   const upload = useMutation({
-    mutationFn: (file: File) => queueApi.uploadAttachment(item!.id, file),
-    onSuccess: () => {
-      toast.success('File attached')
+    mutationFn: (files: File[]) => uploadQueueFiles(item!.id, files),
+    onSuccess: (failed, files) => {
+      if (failed.length) toast.error(failed.join(' · '))
+      if (files.length > failed.length) toast.success(files.length - failed.length === 1 ? 'File attached' : `${files.length - failed.length} files attached`)
       qc.invalidateQueries({ queryKey: queueKeys.item(item!.id) })
       refresh()
     },
@@ -332,14 +333,15 @@ export function ItemDetailsModal({
                   <input
                     ref={fileRef}
                     type="file"
+                    multiple
                     accept="application/pdf,image/*"
                     className="hidden"
                     onChange={(ev) => {
-                      const file = ev.target.files?.[0]
+                      const picked = Array.from(ev.target.files ?? [])
                       ev.target.value = ''
-                      if (!file) return
-                      if (file.size > 10 * 1024 * 1024) return void toast.error('Files must be 10 MB or smaller')
-                      upload.mutate(file)
+                      if (picked.some((f) => f.size > 10 * 1024 * 1024)) toast.error('Files must be 10 MB or smaller')
+                      const ok = picked.filter((f) => f.size <= 10 * 1024 * 1024)
+                      if (ok.length) upload.mutate(ok)
                     }}
                   />
                 </>
