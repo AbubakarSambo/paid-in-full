@@ -1,10 +1,9 @@
 import { api } from '@/lib/api'
 
-export type ApprovalRoleKey = 'accountant' | 'procurement_head' | 'general_manager'
+export type ApprovalRoleKey = 'accountant' | 'procurement_head'
 export const APPROVAL_ROLES: Array<{ key: ApprovalRoleKey; label: string }> = [
   { key: 'accountant', label: 'Accountant' },
   { key: 'procurement_head', label: 'Head of Procurement' },
-  { key: 'general_manager', label: 'General Manager' },
 ]
 
 export interface ProcurementOverview {
