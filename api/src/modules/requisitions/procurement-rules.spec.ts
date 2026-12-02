@@ -16,10 +16,10 @@ const A = (userId: string, approvalRole: string, isBackup = false) => ({ userId,
 const ap = (approverUserId: string, approvalRole: string, approvalRound = 1, at = 0) => ({ approverUserId, approvalRole, approvalRound, createdAt: new Date(1_700_000_000_000 + at) });
 
 describe('thresholds', () => {
-  it('needs 2 approvals up to the limit and 3 above it, per line', () => {
+  it('needs both approvals at any amount', () => {
     expect(requiredApprovalCount(500_000)).toBe(2);
-    expect(requiredApprovalCount(500_000.01)).toBe(3);
-    expect(requiredApprovalCount(100, 50)).toBe(3);
+    expect(requiredApprovalCount(500_000.01)).toBe(2);
+    expect(requiredApprovalCount(5_000_000, 50)).toBe(2);
   });
   it('parses the workspace setting, falling back to ₦500,000', () => {
     expect(parseThreshold('750000')).toBe(750_000);
@@ -37,11 +37,11 @@ describe('approval progress', () => {
     expect(p.count).toBe(1); // u1's second role and u2's duplicate role are ignored; round 0 is ignored
     expect(p.complete).toBe(false);
   });
-  it('is complete at 2 distinct roles/people for a small request, 3 for a large one', () => {
+  it('is complete at both roles by different people, at any amount; General Manager rows are ignored', () => {
     const rows = [ap('u1', 'accountant'), ap('u2', 'procurement_head', 1, 1)];
     expect(approvalProgress(100_000, 500_000, 1, rows).complete).toBe(true);
-    expect(approvalProgress(600_000, 500_000, 1, rows).complete).toBe(false);
-    expect(approvalProgress(600_000, 500_000, 1, [...rows, ap('u3', 'general_manager', 1, 2)]).complete).toBe(true);
+    expect(approvalProgress(600_000, 500_000, 1, rows).complete).toBe(true);
+    expect(approvalProgress(100_000, 500_000, 1, [ap('u1', 'accountant'), ap('u3', 'general_manager', 1, 2)]).complete).toBe(false);
   });
   it('a new round starts from zero', () => {
     expect(approvalProgress(100, 500_000, 2, [ap('u1', 'accountant'), ap('u2', 'procurement_head')]).count).toBe(0);
@@ -49,7 +49,7 @@ describe('approval progress', () => {
 });
 
 describe('who may approve', () => {
-  const team = [A('acc', 'accountant'), A('head', 'procurement_head'), A('gm', 'general_manager'), A('bk', 'accountant', true)];
+  const team = [A('acc', 'accountant'), A('head', 'procurement_head'), A('bk', 'accountant', true)];
 
   it('never the requester', () => {
     expect(canApprove(team, 'acc', 'accountant', 'acc')).toEqual({ ok: false, reason: 'The requester cannot approve their own requisition' });
@@ -72,7 +72,8 @@ describe('who may approve', () => {
 describe('assignment validation', () => {
   it('rejects unknown roles and backups without the matching role', () => {
     expect('error' in cleanAssignment(['cfo'], [])).toBe(true);
-    expect('error' in cleanAssignment(['accountant'], ['general_manager'])).toBe(true);
+    expect('error' in cleanAssignment(['general_manager'], [])).toBe(true);
+    expect('error' in cleanAssignment(['accountant'], ['procurement_head'])).toBe(true);
     expect(cleanAssignment(['accountant', 'accountant'], ['accountant'])).toEqual({ roles: ['accountant'], backups: ['accountant'] });
   });
 });

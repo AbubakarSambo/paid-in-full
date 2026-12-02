@@ -6,7 +6,6 @@ import { Button } from '@/components/ui/button'
 import { Modal } from '@/components/ui/dialog'
 import { apiErrorMessage } from '@/lib/api/queue'
 import { APPROVAL_ROLES, procurementApi, procurementKeys, type ApprovalRoleKey } from '@/lib/api/procurement'
-import { formatNaira } from '@/lib/money'
 import { ModalFooter } from '@/components/queue/common'
 
 /** Admin: who holds each procurement approval responsibility, and who is the backup. Hidden in Simple mode. */
@@ -19,9 +18,9 @@ export function ApproverSettings({ members }: { members: Array<{ userId: string;
     <section className="rounded-2xl border border-border bg-card p-4">
       <h2 className="text-sm font-bold">Procurement approvals</h2>
       <p className="mt-1 text-xs text-text-dim">
-        Any two different responsibilities approve a request up to {formatNaira(data.threshold)}; above that all three must. The requester can never approve their own request. A backup can approve only when the requester holds the same responsibility.
+        Both responsibilities must approve every request. The requester can never approve their own request. A backup can approve only when the requester holds the same responsibility.
       </p>
-      <div className="mt-3 grid gap-2 sm:grid-cols-3">
+      <div className="mt-3 grid gap-2 sm:grid-cols-2">
         {data.coverage.map((c) => (
           <div key={c.role} className="rounded-xl border border-border bg-surface2/50 p-3 text-sm">
             <div className="font-semibold">{c.label}</div>

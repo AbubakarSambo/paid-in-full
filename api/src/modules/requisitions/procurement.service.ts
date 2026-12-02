@@ -11,6 +11,7 @@ import {
   ApprovalRole,
   Assignment,
   RECEIPT_BLOCK_ROLLOUT_AT,
+  APPROVAL_ROLES,
   RECEIPT_OVERDUE_DAYS,
   approvableRoles,
   approvalProgress,
@@ -71,11 +72,11 @@ export class ProcurementService {
 
   /** Approvers see every request awaiting a decision, whatever their ordinary role. */
   async isAssignedApprover(workspaceId: string, userId: string) {
-    return (await this.prisma.procurementApprover.count({ where: { workspaceId, userId } })) > 0;
+    return (await this.prisma.procurementApprover.count({ where: { workspaceId, userId, approvalRole: { in: [...APPROVAL_ROLES] } } })) > 0;
   }
 
   private assignments(workspaceId: string, client: DbClient = this.prisma): Promise<Assignment[]> {
-    return client.procurementApprover.findMany({ where: { workspaceId } }).then((rows) =>
+    return client.procurementApprover.findMany({ where: { workspaceId, approvalRole: { in: [...APPROVAL_ROLES] } } }).then((rows) =>
       rows.map((r) => ({ userId: r.userId, approvalRole: r.approvalRole, isBackup: r.isBackup })),
     );
   }
@@ -88,7 +89,7 @@ export class ProcurementService {
     const [cfg, rows] = await Promise.all([
       this.config(workspaceId),
       this.prisma.procurementApprover.findMany({
-        where: { workspaceId },
+        where: { workspaceId, approvalRole: { in: [...APPROVAL_ROLES] } },
         include: { user: { select: { id: true, email: true, firstName: true, lastName: true, displayName: true } } },
         orderBy: { createdAt: 'asc' },
       }),
@@ -99,7 +100,7 @@ export class ProcurementService {
       p.roles.push({ role: r.approvalRole, isBackup: r.isBackup });
       people.set(r.userId, p);
     }
-    const coverage = (['accountant', 'procurement_head', 'general_manager'] as ApprovalRole[]).map((role) => ({
+    const coverage = ([...APPROVAL_ROLES] as ApprovalRole[]).map((role) => ({
       role,
       label: APPROVAL_ROLE_LABEL[role],
       primaries: rows.filter((r) => r.approvalRole === role && !r.isBackup).length,
@@ -183,7 +184,7 @@ export class ProcurementService {
           const full = mine.find((m) => m.approverUserId === a.approverUserId && m.approvalRole === a.approvalRole && m.approvalRound === a.approvalRound)!;
           return { role: a.approvalRole, label: isApprovalRole(a.approvalRole) ? APPROVAL_ROLE_LABEL[a.approvalRole] : a.approvalRole, userId: a.approverUserId, name: nameOf(full.approver), at: a.createdAt };
         }),
-        missingRoles: (['accountant', 'procurement_head', 'general_manager'] as ApprovalRole[]).filter((role) => !progress.roles.has(role)),
+        missingRoles: ([...APPROVAL_ROLES] as ApprovalRole[]).filter((role) => !progress.roles.has(role)),
         canApproveAs: open && !progress.complete ? approvableRoles(assignments, r.requestedById, viewerId).filter((role) => !progress.roles.has(role)) : [],
       });
     }
