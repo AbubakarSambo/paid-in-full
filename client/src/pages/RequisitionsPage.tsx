@@ -76,12 +76,12 @@ export default function RequisitionsPage() {
           <p className="text-sm text-text-dim">Staff raise requests, procurement clears them, accounts pushes to the payment queue.</p>
         </div>
         <div className="flex gap-2">
-          {perms.canProcure && checkedRows.length > 0 && (
+          {perms.canPost && checkedRows.length > 0 && (
             <Button size="sm" variant="ghost" onClick={() => setChecked(new Map())}>
               Clear selection
             </Button>
           )}
-          {perms.canProcure && checkedRows.length > 0 && (
+          {perms.canPost && checkedRows.length > 0 && (
             <Button size="sm" variant="outline" onClick={() => setPushRows(checkedRows)}>
               <Send size={14} /> Push {checkedRows.length} to queue
             </Button>
@@ -140,7 +140,7 @@ export default function RequisitionsPage() {
             <thead className="bg-surface2 text-[10px] uppercase tracking-wider text-text-dim">
               <tr className="[&>th]:px-3 [&>th]:py-2.5 [&>th]:text-left [&>th]:font-semibold">
                 <th className="w-8">
-                  {perms.canProcure && clearedOnPage.length > 0 && (
+                  {perms.canPost && clearedOnPage.length > 0 && (
                     <input
                       type="checkbox"
                       className="accent-[var(--gold)]"
@@ -181,7 +181,7 @@ export default function RequisitionsPage() {
                 rows.map((r) => (
                   <tr key={r.id} className="cursor-pointer hover:bg-surface2/50 [&>td]:px-3 [&>td]:py-2.5" onClick={() => setDetailId(r.id)}>
                     <td onClick={(e) => e.stopPropagation()}>
-                      {perms.canProcure && r.status === 'PROCUREMENT_CLEARED' && (
+                      {perms.canPost && r.status === 'PROCUREMENT_CLEARED' && (
                         <input type="checkbox" className="accent-[var(--gold)]" checked={checked.has(r.id)} onChange={(e) => toggle(r, e.target.checked)} />
                       )}
                     </td>
@@ -232,6 +232,7 @@ export default function RequisitionsPage() {
         id={detailId}
         onClose={() => setDetailId(null)}
         canProcure={perms.canProcure}
+        canPush={perms.canPost}
         onPush={(r) => {
           setDetailId(null)
           setPushRows([r])
