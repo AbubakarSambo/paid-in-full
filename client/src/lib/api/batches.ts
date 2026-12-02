@@ -60,6 +60,7 @@ export const batchesApi = {
   resyncSheet: (id: string) => data(api.post<{ ok: boolean; message?: string }>(`/sheets/batches/${id}/resync`)),
 
   // Line actions (approver)
+  markPaidOutside: (id: string) => data(api.post<{ marked: number; total: number; batchRef: string }>(`/batches/${id}/mark-paid-outside`)),
   cancelLine: (id: string, itemId: string, reason?: string) => data(api.post(`/batches/${id}/items/${itemId}/cancel`, reason ? { reason } : {})),
   returnLine: (id: string, itemId: string) => data(api.post<{ returned: boolean }>(`/batches/${id}/items/${itemId}/return`)),
   splitLine: (id: string, itemId: string, body: SplitInput) =>

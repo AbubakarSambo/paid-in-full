@@ -614,6 +614,60 @@ export class BatchesService {
     });
   }
 
+  /**
+   * "Paid outside app": records lines already paid directly from the bank. No money moves and the
+   * wallet is untouched; a OUTSIDE- ledger leg records the payment (like manual expenses) so
+   * paid/outstanding stay ledger-derived. Only untouched lines (nothing paid, no transfer attempt)
+   * are eligible, so nothing in flight or already paid can be marked twice.
+   */
+  async markPaidOutside(user: CurrentUserData, batchId: string) {
+    const ws = user.workspaceId;
+    return this.prisma.$transaction(async (tx) => {
+      await lockBatch(tx, ws, batchId);
+      const batch = await tx.batch.findUniqueOrThrow({ where: { id: batchId }, include: { items: { include: { payouts: true } } } });
+      if (batch.workspaceId !== ws) throw new NotFoundException('Batch not found');
+      if (batch.payoutStatus === 'CANCELLED') throw new BadRequestException('This batch is cancelled');
+      const eligible = batch.items.filter(
+        (i) => ['PENDING', 'FAILED'].includes(i.payoutStatus) && i.payouts.length === 0 && toNum(i.total) > 0,
+      );
+      if (!eligible.length) throw new BadRequestException('No unpaid lines to mark. Some may be paid, in flight or have transfer attempts.');
+      const who = user.email ?? 'user';
+      const today = new Date().toLocaleDateString('en-GB');
+      const message = `Marked paid outside the app by ${who} on ${today}`;
+      let total = 0;
+      for (const item of eligible) {
+        const amount = toNum(item.total);
+        total += amount;
+        const reference = `OUTSIDE-${item.id}`;
+        await tx.batchItemPayout.create({
+          data: {
+            workspaceId: ws,
+            batchItemId: item.id,
+            leg: 'VENDOR',
+            amount,
+            status: 'SUCCESS',
+            reference,
+            transferReference: reference,
+            initiatedById: user.id,
+            completedAt: new Date(),
+            statusCheckedAt: new Date(),
+            message,
+          },
+        });
+        await tx.batchItem.update({
+          where: { id: item.id },
+          data: { payoutStatus: 'SUCCESS', paidAmount: amount, payoutMessage: message, payoutReference: reference, syncedToSheets: false },
+        });
+      }
+      await this.ledger.recomputeBatch(tx, batchId);
+      await this.audit.recordTx(tx, ws, user, AUDIT_ACTIONS.BATCH_MARKED_PAID_OUTSIDE, batch.batchRef, {
+        lines: eligible.length,
+        total: round2(total),
+      }, { type: 'batch', id: batchId });
+      return { marked: eligible.length, total: round2(total), batchRef: batch.batchRef };
+    });
+  }
+
   async renameBundle(user: CurrentUserData, batchId: string, bundleKey: string, dto: RenameBundleDto) {
     const ws = user.workspaceId;
     const batch = await this.prisma.batch.findFirst({ where: { id: batchId, workspaceId: ws } });
