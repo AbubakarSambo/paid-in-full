@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   Ban,
+  CheckCircle2,
   ChevronDown,
   FileDown,
   FileText,
@@ -146,6 +147,23 @@ export function BatchCard({
       {perms.canApprove && !cancelled && batch.payoutStatus !== 'SUCCESS' && (
         <Button size="sm" variant="outline" className="text-red hover:text-red" onClick={() => setCancelOpen(true)}>
           <Ban size={13} /> Cancel batch
+        </Button>
+      )}
+      {perms.canPay && !cancelled && batch.payoutStatus !== 'SUCCESS' && (
+        <Button
+          size="sm"
+          variant="outline"
+          title="Record these lines as already paid from the bank. No money is sent."
+          onClick={() =>
+            setConfirm({
+              title: `Mark ${batch.batchRef} as paid outside the app?`,
+              description: 'Only do this if the money was already sent from the bank. Nothing will be sent and the wallet is not touched. Lines already paid or in progress are left alone.',
+              confirmText: 'Mark as paid',
+              run: () => batchesApi.markPaidOutside(batch.id),
+            })
+          }
+        >
+          <CheckCircle2 size={13} /> Paid outside app
         </Button>
       )}
       {perms.canPay && batch.isReady && (

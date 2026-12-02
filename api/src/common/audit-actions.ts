@@ -24,6 +24,7 @@ export const AUDIT_ACTIONS = {
   BATCH_LINE_SPLIT: 'batch.line_split',
   BATCH_LINE_RECLASSIFIED: 'batch.line_reclassified',
   BATCH_MANUAL_EXPENSE_LOGGED: 'batch.manual_expense_logged',
+  BATCH_MARKED_PAID_OUTSIDE: 'batch.marked_paid_outside',
   // Budgets
   BUDGET_WARNING_CANCELLED: 'budget.warning_cancelled',
   BUDGET_WARNING_OVERRIDDEN: 'budget.warning_overridden',
