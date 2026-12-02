@@ -32,11 +32,13 @@ export function RequisitionDetailModal({
   id,
   onClose,
   canProcure,
+  canPush,
   onPush,
 }: {
   id: string | null
   onClose: () => void
   canProcure: boolean
+  canPush: boolean
   onPush: (r: RequisitionDetail) => void
 }) {
   const qc = useQueryClient()
@@ -263,7 +265,7 @@ export function RequisitionDetailModal({
               Clear
             </Button>
           )}
-          {canProcure && s === 'PROCUREMENT_CLEARED' && (
+          {canPush && s === 'PROCUREMENT_CLEARED' && (
             <Button size="sm" onClick={() => onPush(r)}>
               Push to queue
             </Button>
