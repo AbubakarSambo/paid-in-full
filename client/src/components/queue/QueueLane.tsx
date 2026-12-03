@@ -132,7 +132,8 @@ function ItemRow({ item, selected, onSelect, h, canPost, canApprove, nested }: {
   )
 }
 
-function BundleCard({ bundle, selected, onSelect, h, canPost, canApprove }: {
+function BundleCard({ bundle, selected, onSelect, h, canPost, canApprove, cards }: {
+  cards?: boolean
   bundle: QueueBundleEntry
   selected: Set<string>
   onSelect: (ids: string[], on: boolean) => void
@@ -189,9 +190,17 @@ function BundleCard({ bundle, selected, onSelect, h, canPost, canApprove }: {
       </div>
       {open && (
         <div className="border-t border-border bg-background/40">
-          {bundle.items.map((i) => (
-            <ItemRow key={i.id} item={i} selected={selected.has(i.id)} h={h} canPost={canPost} canApprove={canApprove} nested />
-          ))}
+          {cards ? (
+            <div className="grid grid-cols-1 gap-2 p-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+              {bundle.items.map((i) => (
+                <CardTile key={i.id} item={i} selected={selected.has(i.id)} onSelect={(v) => onSelect([i.id], v)} h={h} canPost={canPost} canApprove={canApprove} />
+              ))}
+            </div>
+          ) : (
+            bundle.items.map((i) => (
+              <ItemRow key={i.id} item={i} selected={selected.has(i.id)} onSelect={(v) => onSelect([i.id], v)} h={h} canPost={canPost} canApprove={canApprove} nested />
+            ))
+          )}
           <div className="flex items-center justify-between border-t border-border px-4 py-2">
             {canPost ? (
               <button className="inline-flex items-center gap-1 text-xs font-semibold text-gold hover:underline" onClick={() => h.onAddToBundle(bundle)}>
@@ -319,7 +328,7 @@ export function QueueLaneView(props: Props) {
                 ) : (
                   // Bundles expand in place so each line can be opened or deleted, as in list view.
                   <div key={e.bundleId} className="col-span-full -mx-2">
-                    <BundleCard bundle={e} selected={selected} onSelect={onSelect} h={h} canPost={canPost} canApprove={canApprove} />
+                    <BundleCard bundle={e} selected={selected} onSelect={onSelect} h={h} canPost={canPost} canApprove={canApprove} cards />
                   </div>
                 ),
               )}
