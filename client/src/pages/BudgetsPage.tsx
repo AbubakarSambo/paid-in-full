@@ -28,6 +28,7 @@ export default function BudgetsPage() {
   const perms = usePermissions()
   const [period, setPeriod] = useState(monthISO())
   const [bu, setBu] = usePersistentState<string>('pif.budgets.bu', 'all')
+  const [catPref, setCat] = usePersistentState<string>('pif.budgets.category', 'all')
   const [filter, setFilter] = useState('')
   const [newTag, setNewTag] = useState('')
   const [varianceOpen, setVarianceOpen] = useState(false)
@@ -42,10 +43,20 @@ export default function BudgetsPage() {
   const canEdit = perms.canApprove && bu !== 'all'
   const editHint = perms.canApprove && bu === 'all' ? 'Pick a BU to edit' : undefined
 
+  // Every category with budgets turned on in Settings gets its own tab, with its own totals.
+  const categories = useMemo(() => {
+    const seen = new Map<string, { id: string; name: string }>()
+    for (const r of data?.rows ?? []) if (!seen.has(r.payCategory.id)) seen.set(r.payCategory.id, { id: r.payCategory.id, name: r.payCategory.name })
+    return [...seen.values()]
+  }, [data])
+  const cat = categories.some((c) => c.id === catPref) ? catPref : 'all'
+  const catObj = categories.find((c) => c.id === cat) ?? null
+  const catRows = useMemo(() => (data?.rows ?? []).filter((r) => cat === 'all' || r.payCategory.id === cat), [data, cat])
+
   const rows = useMemo(() => {
     const q = filter.trim().toLowerCase()
-    return (data?.rows ?? []).filter((r) => !q || r.name.toLowerCase().includes(q) || r.payCategory.name.toLowerCase().includes(q))
-  }, [data, filter])
+    return catRows.filter((r) => !q || r.name.toLowerCase().includes(q) || r.payCategory.name.toLowerCase().includes(q))
+  }, [catRows, filter])
 
   const invalidate = () => qc.invalidateQueries({ queryKey: budgetKeys.all })
 
@@ -75,7 +86,7 @@ export default function BudgetsPage() {
     onError: (e) => toast.error(apiErrorMessage(e)),
   })
   const addTag = useMutation({
-    mutationFn: () => budgetsApi.createTag({ name: newTag.trim() }),
+    mutationFn: () => budgetsApi.createTag({ name: newTag.trim(), payCategoryId: catObj?.id }),
     onSuccess: (t) => {
       toast.success(t.created ? `Tag “${t.name}” added` : `“${t.name}” already exists`)
       setNewTag('')
@@ -85,7 +96,11 @@ export default function BudgetsPage() {
     onError: (e) => toast.error(apiErrorMessage(e)),
   })
 
-  const kpis = data?.kpis ?? { totalCap: 0, spent: 0, remaining: 0 }
+  const kpis = useMemo(() => {
+    const totalCap = catRows.reduce((s, r) => s + (r.cap ?? 0), 0)
+    const spent = catRows.reduce((s, r) => s + r.spent, 0)
+    return { totalCap, spent, remaining: totalCap - spent }
+  }, [catRows])
   const chip = (key: string, label: string) => (
     <button
       key={key}
@@ -105,7 +120,7 @@ export default function BudgetsPage() {
         <div>
           <h1 className="text-2xl font-bold">Budgets</h1>
           <p className="text-sm text-text-dim">
-            Tracks <b>operational expenses only</b> — OPEX. Monthly caps per COA tag.
+            Monthly caps per COA tag, for every category with budgets turned on in Settings. Each category has its own totals.
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -140,6 +155,25 @@ export default function BudgetsPage() {
         )}
       </div>
 
+      {categories.length > 1 && (
+        <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="Budget category">
+          {[{ id: 'all', name: 'All categories' }, ...categories].map((c) => (
+            <button
+              key={c.id}
+              role="tab"
+              aria-selected={cat === c.id}
+              onClick={() => setCat(c.id)}
+              className={cn(
+                'rounded-full border px-3 py-1.5 text-xs font-semibold',
+                cat === c.id ? 'border-gold bg-gold/15 text-gold' : 'border-border text-text-dim hover:border-gold/40',
+              )}
+            >
+              {c.name}
+            </button>
+          ))}
+        </div>
+      )}
+
       <div className="flex flex-wrap gap-1.5">
         {chip('all', 'All BUs')}
         {businessUnits.map((b) => chip(b.id, b.code ? `${b.name} (${b.code})` : b.name))}
@@ -150,7 +184,7 @@ export default function BudgetsPage() {
         {[
           { label: 'Total cap', v: kpis.totalCap },
           { label: `Committed in ${monthLabel(period).split(' ')[0]}`, v: kpis.spent },
-          { label: 'Remaining', v: kpis.remaining, tone: kpis.remaining < 0 ? 'text-red' : 'text-green' },
+          { label: kpis.remaining < 0 ? 'Over budget by' : 'Under budget by', v: Math.abs(kpis.remaining), tone: kpis.remaining < 0 ? 'text-red' : 'text-green' },
         ].map((k) => (
           <div key={k.label} className="rounded-2xl border border-border bg-card p-4">
             <div className="text-[10px] font-semibold uppercase tracking-wider text-text-muted">{k.label}</div>
@@ -211,8 +245,8 @@ export default function BudgetsPage() {
         )}
       </div>
 
-      <VarianceModal open={varianceOpen} onClose={() => setVarianceOpen(false)} businessUnits={businessUnits} initialBu={bu} />
-      <ImportBudgetWizard open={importOpen} onClose={() => setImportOpen(false)} period={period} bu={bu} businessUnits={businessUnits} />
+      <VarianceModal open={varianceOpen} onClose={() => setVarianceOpen(false)} businessUnits={businessUnits} initialBu={bu} categories={categories} initialCategory={cat} />
+      <ImportBudgetWizard open={importOpen} onClose={() => setImportOpen(false)} period={period} bu={bu} businessUnits={businessUnits} categories={categories} initialCategory={cat} />
     </div>
   )
 }

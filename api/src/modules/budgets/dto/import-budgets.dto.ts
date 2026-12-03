@@ -40,6 +40,11 @@ export class BudgetImportPreviewDto {
   @IsOptional()
   @IsBoolean()
   hasHeader?: boolean;
+
+  @ApiPropertyOptional({ description: 'Only match labels against tags of this payment category' })
+  @IsOptional()
+  @IsUUID()
+  payCategoryId?: string;
 }
 
 export class BudgetImportRowDto {
