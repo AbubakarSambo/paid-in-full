@@ -390,7 +390,7 @@ export class BudgetsService {
     const periods = months.map((x) => x.period);
     const fractionOf = new Map(months.map((x) => [x.period, x.fraction]));
 
-    const tags = await this.budgetedTags(this.prisma, workspaceId);
+    const tags = (await this.budgetedTags(this.prisma, workspaceId)).filter((t) => !query.payCategoryId || t.payCategoryId === query.payCategoryId);
     const tagIds = tags.map((t) => t.id);
     const buWhere = costCenterId !== undefined ? { costCenterId } : {};
 
@@ -516,7 +516,7 @@ export class BudgetsService {
     }
     if (amountColumn >= width || labelColumn >= width) throw new BadRequestException('Column index out of range');
 
-    const tags = await this.budgetedTags(this.prisma, workspaceId);
+    const tags = (await this.budgetedTags(this.prisma, workspaceId)).filter((t) => !dto.payCategoryId || t.payCategoryId === dto.payCategoryId);
     const match = (label: string): { tag: CoaTag | null; match: 'exact' | 'fuzzy' | 'none' } => {
       const lower = label.toLowerCase();
       const n = norm(label);

@@ -26,4 +26,9 @@ export class VarianceQueryDto {
   @IsOptional()
   @IsString()
   costCenterId?: string;
+
+  @ApiPropertyOptional({ description: 'Only this payment category (e.g. Cost of Sales); omit for every budgeted category' })
+  @IsOptional()
+  @IsString()
+  payCategoryId?: string;
 }
