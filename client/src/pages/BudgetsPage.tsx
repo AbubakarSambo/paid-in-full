@@ -135,7 +135,7 @@ export default function BudgetsPage() {
           <Button size="sm" variant="outline" onClick={() => setVarianceOpen(true)}>
             <BarChart3 size={14} /> Variance report
           </Button>
-          {perms.canApprove && (
+          {perms.canPost && (
             <Button size="sm" variant="outline" onClick={() => setImportOpen(true)}>
               <Upload size={14} /> Import budget
             </Button>
