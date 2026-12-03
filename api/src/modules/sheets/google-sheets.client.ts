@@ -164,13 +164,44 @@ export class GoogleSheetsClient {
     });
   }
 
-  async append(spreadsheetId: string, range: string, values: unknown[][]): Promise<void> {
-    if (values.length === 0) return;
-    await this.request(
+  /** Appends rows and returns the 1-based [first, last] sheet rows written (null if Google didn't say). */
+  async append(spreadsheetId: string, range: string, values: unknown[][]): Promise<[number, number] | null> {
+    if (values.length === 0) return null;
+    const res = await this.request<{ updates?: { updatedRange?: string } }>(
       'POST',
       `${API}/${encodeURIComponent(spreadsheetId)}/values/${encodeURIComponent(range)}:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`,
       { majorDimension: 'ROWS', values },
     );
+    const m = /!\$?[A-Z]+\$?(\d+):\$?[A-Z]+\$?(\d+)$/.exec(res.updates?.updatedRange ?? '');
+    return m ? [Number(m[1]), Number(m[2])] : null;
+  }
+
+  async sheetIdOf(spreadsheetId: string, tab: string): Promise<number | null> {
+    const meta = await this.request<{ sheets?: { properties: { sheetId: number; title: string } }[] }>(
+      'GET',
+      `${API}/${encodeURIComponent(spreadsheetId)}?fields=sheets.properties(sheetId,title)`,
+    );
+    return meta.sheets?.find((s) => s.properties.title === tab)?.properties.sheetId ?? null;
+  }
+
+  /** Sets the display format of cells. Rows are 1-based inclusive, columns 0-based. */
+  async formatCells(
+    spreadsheetId: string,
+    sheetId: number,
+    cells: { row1: number; row2: number; col: number; type: 'DATE' | 'NUMBER'; pattern: string }[],
+  ): Promise<void> {
+    if (cells.length === 0) return;
+    for (let i = 0; i < cells.length; i += 400) {
+      await this.request('POST', `${API}/${encodeURIComponent(spreadsheetId)}:batchUpdate`, {
+        requests: cells.slice(i, i + 400).map((c) => ({
+          repeatCell: {
+            range: { sheetId, startRowIndex: c.row1 - 1, endRowIndex: c.row2, startColumnIndex: c.col, endColumnIndex: c.col + 1 },
+            cell: { userEnteredFormat: { numberFormat: { type: c.type, pattern: c.pattern } } },
+            fields: 'userEnteredFormat.numberFormat',
+          },
+        })),
+      });
+    }
   }
 
   async clear(spreadsheetId: string, range: string): Promise<void> {

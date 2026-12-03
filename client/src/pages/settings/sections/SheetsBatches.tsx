@@ -22,6 +22,7 @@ export default function SheetsBatches() {
   const [url, setUrl] = useState('')
   const [tab, setTab] = useState('BATCHES')
   const [reconUrl, setReconUrl] = useState('')
+  const [resend, setResend] = useState(false)
   const [from, setFrom] = useState(() => `${new Date().getFullYear()}-01-01`)
   const [confirmStep, setConfirmStep] = useState<0 | 1 | 2>(0)
   const [phrase, setPhrase] = useState('')
@@ -51,7 +52,7 @@ export default function SheetsBatches() {
     onError: (e) => toast.error(errorMessageSync(e, 'Sheet test failed')),
   })
   const backfill = useMutation({
-    mutationFn: () => sheetsApi.backfill(from),
+    mutationFn: () => sheetsApi.backfill(from, resend),
     onSuccess: (r) => {
       toast.success(r.message ?? `Backfilled ${r.batches ?? 0} batch(es), ${r.rows ?? 0} row(s)`)
       refresh()
@@ -130,6 +131,10 @@ export default function SheetsBatches() {
             <p className="mt-1 text-xs text-text-dim">Pushes every batch dated on or after this day that isn't in the sheet yet.</p>
             <div className="mt-3 flex flex-wrap items-center gap-2">
               <Input type="date" value={from} onChange={(e) => setFrom(e.target.value)} className="h-9 w-[170px]" aria-label="Backfill from" />
+              <label className="flex items-center gap-1.5 text-xs text-text-dim">
+                <input type="checkbox" checked={resend} onChange={(e) => setResend(e.target.checked)} />
+                Also rewrite rows already in the sheet
+              </label>
               <Button variant="outline" size="sm" onClick={() => backfill.mutate()} isLoading={backfill.isPending} disabled={!configured || !from}>
                 Backfill
               </Button>
@@ -138,7 +143,7 @@ export default function SheetsBatches() {
 
           <div className="border-t border-border pt-4">
             <h3 className="text-sm font-semibold">Wipe &amp; repush</h3>
-            <p className="mt-1 text-xs text-text-dim">Clears the tab and rewrites every row in the current 16-column layout. Manual edits in that tab are lost.</p>
+            <p className="mt-1 text-xs text-text-dim">Clears the tab and rewrites every paid row in the 18-column layout. Everything else in that tab, including older history and manual edits, is lost.</p>
             <Button variant="destructive" size="sm" className="mt-3" onClick={() => setConfirmStep(1)} disabled={!configured}>
               Wipe &amp; repush
             </Button>
