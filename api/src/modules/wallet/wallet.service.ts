@@ -386,12 +386,20 @@ export class WalletService {
     const tally = { workspaces: 0, checked: 0, added: 0, addedAmount: 0, errors: 0, skipped: false as const };
     try {
       const workspaces = await this.prisma.workspace.findMany({
-        where: { monnifyReservedAccountRef: { not: null }, status: { not: 'DEAD' } },
-        select: { id: true, monnifyReservedAccountRef: true, monnifyReservedAccountNumber: true },
+        where: { OR: [{ monnifyReservedAccountRef: { not: null } }, { monnifyAltAccountRefs: { isEmpty: false } }], status: { not: 'DEAD' } },
+        select: { id: true, monnifyReservedAccountRef: true, monnifyReservedAccountNumber: true, monnifyAltAccountRefs: true },
       });
       for (const w of workspaces) {
         try {
-          const r = await this.syncTopups(w.id, w.monnifyReservedAccountRef!);
+          // The main account plus any earlier ones that still credit this workspace.
+          const refs = [...new Set([w.monnifyReservedAccountRef, ...w.monnifyAltAccountRefs].filter((x): x is string => !!x))];
+          const r = { checked: 0, added: 0, addedAmount: 0 };
+          for (const ref of refs) {
+            const one = await this.syncTopups(w.id, ref);
+            r.checked += one.checked;
+            r.added += one.added;
+            r.addedAmount = round2(r.addedAmount + one.addedAmount);
+          }
           tally.workspaces++;
           tally.checked += r.checked;
           tally.added += r.added;
@@ -631,6 +639,8 @@ export class WalletService {
         monnifyReservedAccountName: created.accountName ?? accountName,
         monnifyReservedAccountBank: created.bankName,
         monnifyReservedAccountRef: created.accountReference,
+        monnifyAltAccountRefs: workspace.monnifyAltAccountRefs.filter((r) => r !== created.accountReference),
+        monnifyAltAccountNumbers: workspace.monnifyAltAccountNumbers.filter((n) => n !== created.accountNumber),
         monnifyContractCode: created.contractCode ?? dto.contractCode ?? workspace.monnifyContractCode,
       },
     });
@@ -648,7 +658,7 @@ export class WalletService {
       throw new BadRequestException('A wallet account is already linked. Unlink it first.');
     }
     const clash = await this.prisma.workspace.findFirst({
-      where: { id: { not: workspaceId }, monnifyReservedAccountRef: dto.accountReference },
+      where: { id: { not: workspaceId }, OR: [{ monnifyReservedAccountRef: dto.accountReference }, { monnifyAltAccountRefs: { has: dto.accountReference } }] },
       select: { id: true },
     });
     if (clash) throw new BadRequestException('That reserved account is already linked to another workspace');
@@ -666,6 +676,8 @@ export class WalletService {
         monnifyReservedAccountName: found.accountName ?? dto.accountName ?? workspace.name,
         monnifyReservedAccountBank: account.bankName ?? dto.bankName ?? null,
         monnifyReservedAccountRef: found.accountReference,
+        monnifyAltAccountRefs: workspace.monnifyAltAccountRefs.filter((r) => r !== found.accountReference),
+        monnifyAltAccountNumbers: workspace.monnifyAltAccountNumbers.filter((n) => n !== account.accountNumber),
         monnifyContractCode: found.contractCode ?? workspace.monnifyContractCode,
       },
     });
@@ -689,9 +701,14 @@ export class WalletService {
   async unlinkAccount(workspaceId: string, actor: AuditActor) {
     const workspace = await this.prisma.workspace.findUnique({ where: { id: workspaceId } });
     if (!workspace?.monnifyReservedAccountNumber) throw new BadRequestException('No wallet account is linked');
+    // Keep the old account as an alternate: people still pay saved numbers, and the money must not be orphaned.
+    const altRefs = [...new Set([...workspace.monnifyAltAccountRefs, ...(workspace.monnifyReservedAccountRef ? [workspace.monnifyReservedAccountRef] : [])])];
+    const altNumbers = [...new Set([...workspace.monnifyAltAccountNumbers, workspace.monnifyReservedAccountNumber])];
     await this.prisma.workspace.update({
       where: { id: workspaceId },
       data: {
+        monnifyAltAccountRefs: altRefs,
+        monnifyAltAccountNumbers: altNumbers,
         monnifyReservedAccountNumber: null,
         monnifyReservedAccountName: null,
         monnifyReservedAccountBank: null,
