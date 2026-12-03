@@ -249,6 +249,10 @@ model Workspace {
   monnifyReservedAccountBank   String? @map("monnify_reserved_account_bank")
   monnifyReservedAccountRef    String? @map("monnify_reserved_account_ref")
   monnifyContractCode          String? @map("monnify_contract_code")
+  /// Earlier or extra reserved accounts that still credit this workspace (kept when the main one is
+  /// unlinked or replaced, so money sent to an old number is not orphaned).
+  monnifyAltAccountRefs        String[] @default([]) @map("monnify_alt_account_refs")
+  monnifyAltAccountNumbers     String[] @default([]) @map("monnify_alt_account_numbers")
 
   invoicePrefix String  @default("INV") @map("invoice_prefix")
   taxRate       Decimal @default(7.5) @map("tax_rate") @db.Decimal(5, 2)
