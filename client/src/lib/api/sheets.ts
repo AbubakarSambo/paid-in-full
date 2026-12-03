@@ -15,7 +15,7 @@ export const sheetsApi = {
   test: (target: 'batches' | 'invoices') => api.post<SheetsTestResult>('/sheets/test', { target }).then((r) => r.data),
   resyncBatch: (id: string) => api.post<SheetsSyncResult>(`/sheets/batches/${id}/resync`).then((r) => r.data),
   resyncInvoice: (id: string) => api.post<SheetsSyncResult>(`/sheets/invoices/${id}/resync`).then((r) => r.data),
-  backfill: (from: string) => api.post<SheetsSyncResult>('/sheets/backfill', { from }).then((r) => r.data),
+  backfill: (from: string, resend = false) => api.post<SheetsSyncResult>('/sheets/backfill', { from, resend }).then((r) => r.data),
   wipeRepush: () => api.post<SheetsSyncResult>('/sheets/wipe-repush', { confirm: true }).then((r) => r.data),
   recon: () => api.get<ReconReport>('/sheets/recon').then((r) => r.data),
   reconFill: () =>

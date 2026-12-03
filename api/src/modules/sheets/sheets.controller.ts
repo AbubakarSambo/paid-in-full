@@ -58,13 +58,13 @@ export class SheetsController {
   @RequireCapability(Capability.ADMIN)
   @ApiOperation({ summary: 'Push every not-yet-synced batch dated on/after a date' })
   backfill(@CurrentUser() user: CurrentUserData, @Body() dto: BackfillSheetsDto) {
-    return this.sheets.backfill(user.workspaceId, dto.from, user);
+    return this.sheets.backfill(user.workspaceId, dto.from, user, dto.resend === true);
   }
 
   @Post('wipe-repush')
   @HttpCode(200)
   @RequireCapability(Capability.ADMIN)
-  @ApiOperation({ summary: 'Clear the BATCHES tab and rewrite every row in the 16-column layout (confirm: true)' })
+  @ApiOperation({ summary: 'Clear the BATCHES tab and rewrite every paid row in the 18-column layout (confirm: true)' })
   wipeRepush(@CurrentUser() user: CurrentUserData, @Body() _dto: WipeRepushDto) {
     return this.sheets.wipeAndRepush(user.workspaceId, user);
   }

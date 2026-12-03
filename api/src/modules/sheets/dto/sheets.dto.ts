@@ -44,6 +44,11 @@ export class BackfillSheetsDto {
   @ApiProperty({ example: '2026-01-01', description: 'Push unsynced batches dated on/after this day' })
   @Matches(/^\d{4}-\d{2}-\d{2}$/, { message: 'from must be YYYY-MM-DD' })
   from!: string;
+
+  @ApiPropertyOptional({ description: 'Also resend batches already marked synced (rewrites their rows in place)' })
+  @IsOptional()
+  @IsBoolean()
+  resend?: boolean;
 }
 
 export class WipeRepushDto {
