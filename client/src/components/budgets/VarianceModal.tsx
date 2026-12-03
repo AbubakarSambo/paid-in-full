@@ -50,22 +50,27 @@ export function VarianceModal({
   onClose,
   businessUnits,
   initialBu,
+  categories = [],
+  initialCategory = 'all',
 }: {
   open: boolean
   onClose: () => void
   businessUnits: { id: string; name: string; code: string | null }[]
   initialBu: string
+  categories?: { id: string; name: string }[]
+  initialCategory?: string
 }) {
   const [preset, setPreset] = useState<VariancePreset>('this_month')
   const [from, setFrom] = useState(todayISO().slice(0, 8) + '01')
   const [to, setTo] = useState(todayISO())
   const [bu, setBu] = useState(initialBu)
+  const [category, setCategory] = useState(initialCategory)
   const [expanded, setExpanded] = useState<Set<string>>(new Set())
   const customReady = preset !== 'custom' || (from && to && from <= to)
 
   const { data, isLoading, isError, error } = useQuery({
-    queryKey: budgetKeys.variance(preset, from, to, bu),
-    queryFn: () => budgetsApi.variance({ preset, from, to, bu }),
+    queryKey: budgetKeys.variance(preset, from, to, bu, category),
+    queryFn: () => budgetsApi.variance({ preset, from, to, bu, payCategoryId: category === 'all' ? undefined : category }),
     enabled: open && !!customReady,
   })
   const buName = bu === 'all' ? 'All business units' : bu === 'none' ? 'Workspace-wide' : businessUnits.find((b) => b.id === bu)?.name ?? ''
@@ -101,6 +106,18 @@ export function VarianceModal({
             No BU
           </Chip>
         </div>
+        {categories.length > 1 && (
+          <div className="flex flex-wrap gap-1.5">
+            <Chip active={category === 'all'} onClick={() => setCategory('all')}>
+              All categories
+            </Chip>
+            {categories.map((c) => (
+              <Chip key={c.id} active={category === c.id} onClick={() => setCategory(c.id)}>
+                {c.name}
+              </Chip>
+            ))}
+          </div>
+        )}
       </div>
 
       {data && (

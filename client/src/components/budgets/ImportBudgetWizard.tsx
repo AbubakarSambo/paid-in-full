@@ -24,18 +24,24 @@ export function ImportBudgetWizard({
   period,
   bu,
   businessUnits,
+  categories = [],
+  initialCategory = 'all',
 }: {
   open: boolean
   onClose: () => void
   period: string
   bu: string
   businessUnits: { id: string; name: string }[]
+  categories?: { id: string; name: string }[]
+  initialCategory?: string
 }) {
   const qc = useQueryClient()
   const fileRef = useRef<HTMLInputElement>(null)
   const [step, setStep] = useState<1 | 2 | 3>(1)
   const [csv, setCsv] = useState('')
   const [targetBu, setTargetBu] = useState('')
+  // Which category this sheet is for: labels match only its tags, and new tags are created in it.
+  const [category, setCategory] = useState('')
   const [preview, setPreview] = useState<BudgetImportPreview | null>(null)
   const [cols, setCols] = useState<{ label: number | null; amount: number | null; hasHeader: boolean }>({ label: null, amount: null, hasHeader: true })
   const [map, setMap] = useState<Mapping>({})
@@ -47,11 +53,13 @@ export function ImportBudgetWizard({
     setPreview(null)
     setMap({})
     setTargetBu(bu === 'all' || bu === 'none' ? '' : bu)
+    setCategory(initialCategory === 'all' ? (categories.length === 1 ? categories[0].id : '') : initialCategory)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, bu])
 
   const runPreview = useMutation({
     mutationFn: (opts: { label?: number; amount?: number; hasHeader?: boolean }) =>
-      budgetsApi.importPreview({ csv, labelColumn: opts.label, amountColumn: opts.amount, hasHeader: opts.hasHeader }),
+      budgetsApi.importPreview({ csv, labelColumn: opts.label, amountColumn: opts.amount, hasHeader: opts.hasHeader, payCategoryId: category || undefined }),
     onSuccess: (p) => {
       setPreview(p)
       setCols({ label: p.labelColumn, amount: p.amountColumn, hasHeader: p.hasHeader })
@@ -82,7 +90,7 @@ export function ImportBudgetWizard({
         rows: mapped.map((r) => {
           const m = map[r.row]
           return m.target === 'new:'
-            ? { label: r.label, amount: r.amount ?? 0, newTagName: m.newName.trim() || r.label }
+            ? { label: r.label, amount: r.amount ?? 0, newTagName: m.newName.trim() || r.label, payCategoryId: category || undefined }
             : { label: r.label, amount: r.amount ?? 0, coaTagId: m.target }
         }),
       }),
@@ -133,6 +141,20 @@ export function ImportBudgetWizard({
             />
           </div>
           <Textarea rows={8} value={csv} onChange={(e) => setCsv(e.target.value)} placeholder={'Cost line,Budget\nDiesel,500000\nCleaning,120000'} className="font-mono text-xs" />
+          {categories.length > 1 && (
+            <div className="space-y-1.5">
+              <div className="text-[11px] font-semibold uppercase tracking-wider text-text-dim">Category this sheet is for</div>
+              <select className={sel} value={category} onChange={(e) => setCategory(e.target.value)}>
+                <option value="">Any category (match across all)</option>
+                {categories.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+              </select>
+              <p className="text-[11px] text-text-muted">Rows are matched to this category's tags, and any new tag is created in it.</p>
+            </div>
+          )}
           <div className="space-y-1.5">
             <div className="text-[11px] font-semibold uppercase tracking-wider text-text-dim">Business Unit for these caps</div>
             <select className={sel} value={targetBu} onChange={(e) => setTargetBu(e.target.value)}>
@@ -230,7 +252,7 @@ export function ImportBudgetWizard({
       {step === 3 && (
         <div className="space-y-2">
           <p className="text-sm text-text-dim">
-            These caps will be written for <b>{period}</b> · {targetBu ? businessUnits.find((b) => b.id === targetBu)?.name : 'workspace-wide'}. Rows mapped to the
+            These caps will be written for <b>{period}</b>{category ? <> · {categories.find((c) => c.id === category)?.name}</> : null} · {targetBu ? businessUnits.find((b) => b.id === targetBu)?.name : 'workspace-wide'}. Rows mapped to the
             same tag are added together; existing caps are replaced.
           </p>
           <div className="max-h-[45vh] divide-y divide-border overflow-y-auto rounded-xl border border-border">
