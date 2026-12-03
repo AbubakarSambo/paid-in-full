@@ -10,14 +10,20 @@ import {
   BATCH_HEADER,
   BATCH_LAST_COL,
   BATCH_LINE_SELECT,
+  BATCH_FORMATS,
   batchRow,
+  BatchLineForSheet,
+  dateSerial,
+  INVOICE_FORMATS,
   INVOICE_HEADER,
   INVOICE_LAST_COL,
   INVOICE_SELECT,
+  isPaidForSheet,
   invoiceKey,
   invoiceRow,
   parseCsv,
   SheetCell,
+  SheetFormats,
 } from './sheets-layout';
 
 // ─── Config keys (AppConfig, per workspace; spec §4 app_config) ───────────────
@@ -160,7 +166,7 @@ export class SheetsService {
       if (!key) return { ok: true, status: 'SKIPPED', message: 'Invoice has no number yet' };
 
       await this.setState(workspaceId, 'invoices', { state: 'SYNCING', at: new Date().toISOString() });
-      const res = await this.upsert(resolved.target, [...INVOICE_HEADER], [invoiceRow(inv)], (r) => String(r[0] ?? ''), INVOICE_LAST_COL, [0]);
+      const res = await this.upsert(resolved.target, [...INVOICE_HEADER], [invoiceRow(inv)], (r) => String(r[0] ?? ''), INVOICE_LAST_COL, [0], INVOICE_FORMATS);
       await this.prisma.invoice.update({ where: { id: inv.id }, data: { syncedToSheets: true } });
       await this.markSynced(workspaceId, 'invoices', `Synced invoice ${key}`);
       return { ok: true, status: 'SYNCED', rows: 1, ...res };
@@ -329,18 +335,18 @@ export class SheetsService {
   }
 
   /** Settings "Backfill missing batches" from a date (batch date ≥ from, not yet synced, not cancelled). */
-  async backfill(workspaceId: string, from: string, actor: AuditActor) {
+  async backfill(workspaceId: string, from: string, actor: AuditActor, resend = false) {
     await this.requireTarget(workspaceId, 'batches');
     const fromDate = new Date(`${from}T00:00:00.000Z`);
     if (Number.isNaN(fromDate.getTime())) throw new BadRequestException('from must be YYYY-MM-DD');
     const batches = await this.prisma.batch.findMany({
-      where: { workspaceId, date: { gte: fromDate }, syncedToSheets: false, payoutStatus: { not: 'CANCELLED' } },
+      where: { workspaceId, date: { gte: fromDate }, ...(resend ? {} : { syncedToSheets: false }), payoutStatus: { not: 'CANCELLED' } },
       select: { id: true },
     });
     if (batches.length === 0) return { ok: true, batches: 0, rows: 0, message: 'Nothing missing — every batch since that date is in the sheet' };
     const res = await this.syncBatches(workspaceId, batches.map((b) => b.id));
     if (!res.ok) throw new BadGatewayException(res.message ?? 'Backfill failed');
-    await this.audit.record(workspaceId, actor, 'sheets.backfilled', 'google_sheets', { from, batches: batches.length, rows: res.rows });
+    await this.audit.record(workspaceId, actor, 'sheets.backfilled', 'google_sheets', { from, resend, batches: batches.length, rows: res.rows });
     return { ...res, batches: batches.length };
   }
 
@@ -354,7 +360,7 @@ export class SheetsService {
         orderBy: [{ date: 'asc' }, { batchRef: 'asc' }],
         select: { id: true, batchRef: true, payCategoryName: true, items: { select: { ...BATCH_LINE_SELECT, queueItemId: true }, orderBy: { createdAt: 'asc' } } },
       });
-      const rows = batches.flatMap((b) => b.items.map((l) => batchRow(b, this.lineForSheet(l))));
+      const rows = await this.sheetRowsFor(batches);
       await this.withLock(this.lockKey(target), async () => {
         if (this.mockMode) {
           this.logger.log(`[SHEETS MOCK] wipe & repush ${target.tab}: ${rows.length} rows`);
@@ -562,8 +568,21 @@ export class SheetsService {
     return r.target;
   }
 
-  private lineForSheet<T extends { payoutStatus: string; returnedAt: Date | null }>(l: T): T {
-    return l.returnedAt ? ({ ...l, payoutStatus: 'RETURNED' } as unknown as T) : l;
+  /** Paid lines only, as rows in the 18-column layout, with Posted By / Approved By names. */
+  private async sheetRowsFor(
+    batches: { id: string; batchRef: string; payCategoryName: string | null; items: (BatchLineForSheet & { returnedAt: Date | null })[] }[],
+  ): Promise<SheetCell[][]> {
+    const paid = batches.map((b) => ({ b, lines: b.items.filter(isPaidForSheet) }));
+    const ids = new Set<string>();
+    for (const { lines } of paid) for (const l of lines) [l.createdById, l.approvedById, l.paidById].forEach((i) => i && ids.add(i));
+    const users = ids.size
+      ? await this.prisma.user.findMany({ where: { id: { in: [...ids] } }, select: { id: true, displayName: true, firstName: true, lastName: true, email: true } })
+      : [];
+    const nameOf = new Map(users.map((u) => [u.id, u.displayName || `${u.firstName} ${u.lastName}`.trim() || u.email.split('@')[0]]));
+    const who = (id: string | null) => (id ? nameOf.get(id) ?? '' : '');
+    return paid.flatMap(({ b, lines }) =>
+      lines.map((l) => batchRow(b, l, { postedBy: who(l.createdById), approvedBy: who(l.approvedById) || who(l.paidById) })),
+    );
   }
 
   private async pushBatches(workspaceId: string, where: Prisma.BatchWhereInput): Promise<SheetsSyncResult> {
@@ -582,7 +601,11 @@ export class SheetsService {
     if (batches.length === 0) return { ok: false, status: 'NOT_FOUND', message: 'Batch not found' };
 
     await this.setState(workspaceId, 'batches', { state: 'SYNCING', at: new Date().toISOString() });
-    const rows = batches.flatMap((b) => b.items.map((l) => batchRow(b, this.lineForSheet(l))));
+    const rows = await this.sheetRowsFor(batches);
+    if (rows.length === 0) {
+      await this.markRowsSynced(workspaceId, batches);
+      return { ok: true, status: 'SKIPPED', rows: 0, message: 'No paid lines to send yet' };
+    }
     try {
       const res = await this.upsert(
         resolved.target,
@@ -591,6 +614,7 @@ export class SheetsService {
         (r) => `${r[BATCH_COL.batchRef]}|${r[BATCH_COL.lineId]}`,
         BATCH_LAST_COL,
         [BATCH_COL.batchRef, BATCH_COL.lineId],
+        BATCH_FORMATS,
       );
       await this.markRowsSynced(workspaceId, batches);
       const label = batches.length === 1 ? batches[0].batchRef : `${batches.length} batches`;
@@ -632,6 +656,7 @@ export class SheetsService {
     keyOf: (row: SheetCell[]) => string,
     lastCol: string,
     keyCols: number[],
+    fmt?: SheetFormats,
   ): Promise<{ updated: number; appended: number }> {
     if (rows.length === 0) return { updated: 0, appended: 0 };
     return this.withLock(this.lockKey(target), async () => {
@@ -664,17 +689,48 @@ export class SheetsService {
         const key = keyOf(fake);
         if (key.replace(/\|/g, '')) existing.set(key, i + 2);
       }
+      // Dates go in as real date serials (RAW would store "2026-11-27" as text); formats are set below.
+      const asCells = (r: SheetCell[]) => (fmt ? r.map((v, i) => (fmt.dateCols.includes(i) || fmt.monthCols?.includes(i) ? dateSerial(v) : v)) : r);
       const updates: { range: string; values: SheetCell[][] }[] = [];
       const appends: SheetCell[][] = [];
+      const touched: number[] = [];
       for (const r of rows) {
         const rowNo = existing.get(keyOf(r));
-        if (rowNo) updates.push({ range: a1(target.tab, `A${rowNo}:${lastCol}${rowNo}`), values: [r] });
-        else appends.push(r);
+        if (rowNo) {
+          updates.push({ range: a1(target.tab, `A${rowNo}:${lastCol}${rowNo}`), values: [asCells(r)] });
+          touched.push(rowNo);
+        } else appends.push(asCells(r));
       }
       for (let i = 0; i < updates.length; i += 500) await client.batchUpdate(id, updates.slice(i, i + 500));
-      if (appends.length) await client.append(id, a1(target.tab, `A1:${lastCol}`), appends);
+      const appended = appends.length ? await client.append(id, a1(target.tab, `A1:${lastCol}`), appends) : null;
+      if (appended) for (let n = appended[0]; n <= appended[1]; n++) touched.push(n);
+      if (fmt && touched.length) await this.applyFormats(client, id, target.tab, touched, fmt);
       return { updated: updates.length, appended: appends.length };
     });
+  }
+
+  /** Formats only the rows we just wrote (contiguous runs), so older rows with a different layout are left alone. */
+  private async applyFormats(client: GoogleSheetsClient, spreadsheetId: string, tab: string, rowNos: number[], fmt: SheetFormats) {
+    try {
+      const sheetId = await client.sheetIdOf(spreadsheetId, tab);
+      if (sheetId == null) return;
+      const sorted = [...new Set(rowNos)].sort((a, b) => a - b);
+      const runs: [number, number][] = [];
+      for (const n of sorted) {
+        const last = runs[runs.length - 1];
+        if (last && n === last[1] + 1) last[1] = n;
+        else runs.push([n, n]);
+      }
+      const cells = runs.flatMap(([row1, row2]) => [
+        ...fmt.dateCols.map((col) => ({ row1, row2, col, type: 'DATE' as const, pattern: 'dd/mm/yyyy' })),
+        ...(fmt.monthCols ?? []).map((col) => ({ row1, row2, col, type: 'DATE' as const, pattern: 'mmm-yy' })),
+        ...fmt.numberCols.map((col) => ({ row1, row2, col, type: 'NUMBER' as const, pattern: '#,##0.00' })),
+      ]);
+      await client.formatCells(spreadsheetId, sheetId, cells);
+    } catch (err) {
+      // The data is already written; a formatting hiccup must not mark the sync as failed.
+      this.logger.warn(`Could not format sheet cells: ${(err as Error).message}`);
+    }
   }
 
   /** Keep row 1 as the header (spec §9). */
@@ -730,7 +786,7 @@ export class SheetsService {
           where: { workspaceId, payoutStatus: { not: 'CANCELLED' } },
           select: { batchRef: true, payCategoryName: true, items: { select: BATCH_LINE_SELECT } },
         });
-        return [[...BATCH_HEADER], ...batches.flatMap((b) => b.items.map((l) => batchRow(b, l).map(String)))];
+        return [[...BATCH_HEADER], ...batches.flatMap((b) => b.items.filter(isPaidForSheet).map((l) => batchRow(b, l).map(String)))];
       }
       // Works when the sheet is shared "Anyone with the link can view".
       const url = `https://docs.google.com/spreadsheets/d/${encodeURIComponent(spreadsheetId)}/gviz/tq?tqx=out:csv&sheet=${encodeURIComponent(tab)}`;
