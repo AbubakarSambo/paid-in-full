@@ -851,8 +851,8 @@ export class MonnifyService {
     const workspace = await this.prisma.workspace.findFirst({
       where: {
         OR: [
-          ...(params.accountReference ? [{ monnifyReservedAccountRef: params.accountReference }, { id: params.accountReference }] : []),
-          ...(params.accountNumber ? [{ monnifyReservedAccountNumber: params.accountNumber }] : []),
+          ...(params.accountReference ? [{ monnifyReservedAccountRef: params.accountReference }, { id: params.accountReference }, { monnifyAltAccountRefs: { has: params.accountReference } }] : []),
+          ...(params.accountNumber ? [{ monnifyReservedAccountNumber: params.accountNumber }, { monnifyAltAccountNumbers: { has: params.accountNumber } }] : []),
         ],
       },
       select: { id: true },

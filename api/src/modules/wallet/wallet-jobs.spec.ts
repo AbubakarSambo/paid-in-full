@@ -32,7 +32,7 @@ describe('monnify-poll (pollAllTopups)', () => {
   it('records only PAID, positive transactions and reports what was added', async () => {
     const recordTopup = jest.fn(async (_ws: string, p: any) => ({ created: p.reference !== 'dup', topupId: 'x' }));
     const { svc, audit } = build({
-      workspaces: [{ id: 'w1', monnifyReservedAccountRef: 'ref1', monnifyReservedAccountNumber: '123' }],
+      workspaces: [{ id: 'w1', monnifyReservedAccountRef: 'ref1', monnifyReservedAccountNumber: '123', monnifyAltAccountRefs: [] }],
       list: () => [paid('t1', 1000), paid('dup', 500), { ...paid('t3', 700), status: 'PENDING' }, paid('t4', 0)],
       recordTopup,
     });
@@ -46,8 +46,8 @@ describe('monnify-poll (pollAllTopups)', () => {
     const recordTopup = jest.fn(async () => ({ created: true, topupId: 'x' }));
     const { svc } = build({
       workspaces: [
-        { id: 'bad', monnifyReservedAccountRef: 'bad', monnifyReservedAccountNumber: '1' },
-        { id: 'ok', monnifyReservedAccountRef: 'ok', monnifyReservedAccountNumber: '2' },
+        { id: 'bad', monnifyReservedAccountRef: 'bad', monnifyReservedAccountNumber: '1', monnifyAltAccountRefs: [] },
+        { id: 'ok', monnifyReservedAccountRef: 'ok', monnifyReservedAccountNumber: '2', monnifyAltAccountRefs: [] },
       ],
       list: (ref) => {
         if (ref === 'bad') throw new Error('Monnify 503');

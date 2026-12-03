@@ -82,7 +82,17 @@ describe('collection amounts: wallet is credited net of fees, invoices settle gr
     prisma.walletTopup = { findUnique: jest.fn().mockResolvedValue(null) };
     const find = (prisma.workspace.findFirst = jest.fn().mockResolvedValueOnce(null).mockResolvedValueOnce({ id: 'ws1' }));
     await (svc as any).handleCollectionResult({ transactionReference: 'T', amount: 5, accountNumber: '6734011681' });
-    expect(find.mock.calls[1][0].where.OR).toEqual([{ monnifyReservedAccountNumber: '6734011681' }]);
+    expect(find.mock.calls[1][0].where.OR).toEqual([{ monnifyReservedAccountNumber: '6734011681' }, { monnifyAltAccountNumbers: { has: '6734011681' } }]);
+  });
+
+  it('matches a payment into an earlier (alternate) account of a workspace', async () => {
+    const { svc, prisma } = build();
+    (svc as any).walletService = { recordTopup: jest.fn().mockResolvedValue({ created: true, topupId: 'x' }) };
+    prisma.walletTopup = { findUnique: jest.fn().mockResolvedValue(null) };
+    const find = (prisma.workspace.findFirst = jest.fn().mockResolvedValueOnce(null).mockResolvedValueOnce({ id: 'ws1' }));
+    await (svc as any).handleCollectionResult({ transactionReference: 'T', amount: 5, accountReference: 'PIF', accountNumber: '6762129907' });
+    expect(find.mock.calls[1][0].where.OR).toEqual(expect.arrayContaining([{ monnifyAltAccountRefs: { has: 'PIF' } }, { monnifyAltAccountNumbers: { has: '6762129907' } }]));
+    expect((svc as any).walletService.recordTopup).toHaveBeenCalledWith('ws1', expect.objectContaining({ reference: 'T' }));
     expect((svc as any).walletService.recordTopup).toHaveBeenCalled();
   });
 
