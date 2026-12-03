@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { formatNaira } from '@/lib/money'
 import { usePermissions } from '@/lib/permissions'
+import { useAuthStore } from '@/stores/authStore'
 import { budgetKeys, budgetsApi } from '@/lib/api/budgets'
 import { apiErrorMessage } from '@/lib/api/queue'
 import { spendKeys } from '@/components/shared/hooks'
@@ -27,8 +28,10 @@ export default function BudgetsPage() {
   const qc = useQueryClient()
   const perms = usePermissions()
   const [period, setPeriod] = useState(monthISO())
-  const [bu, setBu] = usePersistentState<string>('pif.budgets.bu', 'all')
-  const [catPref, setCat] = usePersistentState<string>('pif.budgets.category', 'all')
+  // Remembered per workspace: a Business Unit or category picked in one workspace does not exist in another.
+  const wsId = useAuthStore((s) => s.workspace?.id ?? '')
+  const [bu, setBu] = usePersistentState<string>(`pif.budgets.bu.${wsId}`, 'all')
+  const [catPref, setCat] = usePersistentState<string>(`pif.budgets.category.${wsId}`, 'all')
   const [filter, setFilter] = useState('')
   const [newTag, setNewTag] = useState('')
   const [varianceOpen, setVarianceOpen] = useState(false)
@@ -36,7 +39,12 @@ export default function BudgetsPage() {
 
   const { data, isLoading, isError, error } = useQuery({
     queryKey: budgetKeys.overview(period, bu),
-    queryFn: () => budgetsApi.overview(period, bu),
+    queryFn: () =>
+      budgetsApi.overview(period, bu).catch((e) => {
+        // A remembered Business Unit that no longer exists would otherwise leave the page stuck on an error.
+        if (bu !== 'all' && bu !== 'none' && /Business Unit not found/i.test(apiErrorMessage(e))) setBu('all')
+        throw e
+      }),
   })
   const businessUnits = data?.businessUnits ?? []
   // Caps are per BU (or workspace-wide); the "All" view aggregates and is read-only.
