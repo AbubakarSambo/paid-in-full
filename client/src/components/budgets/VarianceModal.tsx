@@ -1,13 +1,13 @@
 import { Fragment, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { ChevronDown, ChevronRight, Printer } from 'lucide-react'
+import { ChevronDown, ChevronRight, Download, Printer } from 'lucide-react'
 import { Modal } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
-import { cn } from '@/lib/utils'
+import { cn, downloadBlob } from '@/lib/utils'
 import { formatNaira } from '@/lib/money'
 import { budgetKeys, budgetsApi } from '@/lib/api/budgets'
 import { apiErrorMessage } from '@/lib/api/queue'
-import type { VariancePreset } from '@/types/budgets'
+import type { VariancePreset, VarianceReport } from '@/types/budgets'
 import { shortDate, todayISO } from '@/components/queue/common'
 
 const PRESETS: { key: VariancePreset; label: string }[] = [
@@ -19,6 +19,29 @@ const PRESETS: { key: VariancePreset; label: string }[] = [
   { key: 'ytd', label: 'Year to date' },
   { key: 'custom', label: 'Custom' },
 ]
+
+/** One CSV cell: quoted when needed, and neutralised if a spreadsheet would read it as a formula. */
+const cell = (v: string | number | null | undefined) => {
+  let t = v === null || v === undefined ? '' : String(v)
+  if (/^[=+\-@\t\r]/.test(t) && typeof v === 'string') t = `'${t}`
+  return /[",\n\r]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t
+}
+const toCsv = (rows: (string | number | null | undefined)[][]) => '\ufeff' + rows.map((r) => r.map(cell).join(',')).join('\r\n') + '\r\n'
+
+function varianceCsv(report: VarianceReport, withLines: boolean) {
+  const status = (v: number) => (v > 0 ? 'Under budget' : v < 0 ? 'Over budget' : 'On budget')
+  if (!withLines) {
+    const rows: (string | number | null)[][] = [['Category', 'COA tag', 'Budget', 'Actual', 'Variance (positive = under)', 'Variance %', 'Status']]
+    for (const r of report.rows) rows.push([r.payCategory.name, r.coaTag, r.budget, r.actual, r.variance, r.variancePct, status(r.variance)])
+    const t = report.summary
+    rows.push(['Total', '', t.budget, t.actual, t.variance, t.variancePct, status(t.variance)])
+    return toCsv(rows)
+  }
+  const rows: (string | number | null)[][] = [['Category', 'COA tag', 'Source', 'Date', 'Vendor', 'Description', 'Batch ref', 'Status', 'Amount']]
+  for (const r of report.rows)
+    for (const l of r.lines) rows.push([r.payCategory.name, r.coaTag, l.source === 'batch' ? 'Batch' : 'Queue', l.date.slice(0, 10), l.vendorName, l.description, l.batchRef ?? '', l.status, l.total])
+  return toCsv(rows)
+}
 
 const PRINT_CSS = `
 @media print {
@@ -223,6 +246,24 @@ export function VarianceModal({
       <div className="pif-no-print mt-6 flex justify-end gap-2">
         <Button variant="outline" size="sm" onClick={onClose}>
           Close
+        </Button>
+        <Button
+          variant="outline"
+          size="sm"
+          disabled={!data}
+          title="Budget, actual and variance per COA tag"
+          onClick={() => data && downloadBlob(new Blob([varianceCsv(data, false)], { type: 'text/csv;charset=utf-8' }), `variance-${data.summary.from}-to-${data.summary.to}.csv`)}
+        >
+          <Download size={14} /> CSV
+        </Button>
+        <Button
+          variant="outline"
+          size="sm"
+          disabled={!data}
+          title="Every queued and batch line behind the figures"
+          onClick={() => data && downloadBlob(new Blob([varianceCsv(data, true)], { type: 'text/csv;charset=utf-8' }), `variance-lines-${data.summary.from}-to-${data.summary.to}.csv`)}
+        >
+          <Download size={14} /> CSV with lines
         </Button>
         <Button size="sm" disabled={!data} onClick={() => window.print()}>
           <Printer size={14} /> Print
