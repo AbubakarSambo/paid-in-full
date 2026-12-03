@@ -66,14 +66,14 @@ export class BudgetsController {
   }
 
   @Post('import/preview')
-  @RequireCapability(Capability.APPROVE)
+  @RequireCapability(Capability.POST)
   @ApiOperation({ summary: 'Import wizard: parse CSV and propose column + COA mapping' })
   importPreview(@CurrentUser('workspaceId') workspaceId: string, @Body() dto: BudgetImportPreviewDto) {
     return this.budgetsService.importPreview(workspaceId, dto);
   }
 
   @Post('import/commit')
-  @RequireCapability(Capability.APPROVE)
+  @RequireCapability(Capability.POST)
   @ApiOperation({ summary: 'Import wizard: write mapped rows as caps for a month/BU' })
   importCommit(@CurrentUser() user: CurrentUserData, @Body() dto: BudgetImportCommitDto) {
     return this.budgetsService.importCommit(user.workspaceId, user, dto);
