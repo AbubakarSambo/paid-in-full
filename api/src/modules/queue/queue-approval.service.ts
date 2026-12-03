@@ -185,19 +185,17 @@ export class QueueApprovalService {
     return { recorded: true };
   }
 
-  /** Bundles are approved as a unit: pull in every pending sibling in the same category. */
-  private async expandSelection(client: DbClient, workspaceId: string, ids: string[], payCategoryId?: string): Promise<string[]> {
+  /**
+   * Exactly the lines the approver ticked. Bundle lines can be approved individually: the rest of
+   * the bundle stays queued under the same name (changed Dec 2026; it used to pull in every
+   * pending sibling).
+   */
+  private async expandSelection(client: DbClient, workspaceId: string, ids: string[], _payCategoryId?: string): Promise<string[]> {
     const selected = await client.queueItem.findMany({
       where: { workspaceId, id: { in: ids } },
-      select: { id: true, bundleId: true },
-    });
-    const bundleIds = [...new Set(selected.map((s) => s.bundleId).filter((x): x is string => !!x))];
-    if (!bundleIds.length) return selected.map((s) => s.id);
-    const siblings = await client.queueItem.findMany({
-      where: { workspaceId, bundleId: { in: bundleIds }, status: 'PENDING', ...(payCategoryId && { payCategoryId }) },
       select: { id: true },
     });
-    return [...new Set([...selected.map((s) => s.id), ...siblings.map((s) => s.id)])];
+    return selected.map((s) => s.id);
   }
 
   /**
