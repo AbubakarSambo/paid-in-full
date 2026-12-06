@@ -12,6 +12,7 @@ import { AuditLogService } from '../platform/audit-log.service';
 import { AUDIT_ACTIONS, CurrentUserData, canApprove } from '../../common';
 import { computeWht } from '../wht/wht.service';
 import { computeSpend, spendKey } from '../budgets/budget-spend.util';
+import { ensureRequisitionAttachmentGroup } from '../requisitions/attachment-group';
 import {
   DbClient,
   NotifyBridge,
@@ -1137,6 +1138,8 @@ export class QueueService {
   async ensureAttachmentGroup(workspaceId: string, queueItemId: string): Promise<string> {
     const item = await this.getItem(workspaceId, queueItemId);
     if (item.attachmentGroupId) return item.attachmentGroupId;
+    // A line from a requisition uses the requisition's group (shared across its bundle).
+    if (item.requisitionId) return ensureRequisitionAttachmentGroup(this.prisma, workspaceId, item.requisitionId);
     const attachmentGroupId = randomUUID();
     await this.prisma.queueItem.update({ where: { id: item.id }, data: { attachmentGroupId } });
     return attachmentGroupId;
