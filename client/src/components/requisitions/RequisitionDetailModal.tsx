@@ -90,12 +90,24 @@ export function RequisitionDetailModal({
   })
 
   const upload = useMutation({
-    mutationFn: (f: File) => requisitionsApi.uploadAttachment(r!.id, f),
-    onSuccess: () => {
-      toast.success('File attached')
-      qc.invalidateQueries({ queryKey: requisitionKeys.detail(r!.id) })
+    // One at a time, so a failed file doesn't stop the rest.
+    mutationFn: async (files: File[]) => {
+      const failed: string[] = []
+      for (const f of files) {
+        try {
+          await requisitionsApi.uploadAttachment(r!.id, f)
+        } catch (e) {
+          failed.push(`${f.name}: ${apiErrorMessage(e, 'upload failed')}`)
+        }
+      }
+      return { done: files.length - failed.length, failed }
     },
-    onError: (e) => toast.error(apiErrorMessage(e)),
+    onSuccess: ({ done, failed }) => {
+      if (done) toast.success(done === 1 ? 'File attached' : `${done} files attached`)
+      if (failed.length) toast.error(failed.join(' · '))
+      // A bundle's files are shared, so every item's view changes.
+      qc.invalidateQueries({ queryKey: requisitionKeys.all })
+    },
   })
 
   const needNote = (a: 'return' | 'reject') => {
@@ -170,17 +182,21 @@ export function RequisitionDetailModal({
                   <input
                     ref={fileRef}
                     type="file"
+                    multiple
                     accept="application/pdf,image/*"
                     className="hidden"
                     onChange={(e) => {
-                      const f = e.target.files?.[0]
+                      const picked = Array.from(e.target.files ?? [])
                       e.target.value = ''
-                      if (f) upload.mutate(f)
+                      if (picked.some((f) => f.size > 10 * 1024 * 1024)) toast.error('Files must be 10 MB or smaller')
+                      const ok = picked.filter((f) => f.size <= 10 * 1024 * 1024)
+                      if (ok.length) upload.mutate(ok)
                     }}
                   />
                 </>
               )}
             </div>
+            {r.bundleId && <div className="mb-1 text-[11px] text-text-muted">Shared by every item in “{r.bundleLabel}”.</div>}
             {r.attachments.length === 0 ? (
               <div className="text-xs text-text-muted">No files.</div>
             ) : (
