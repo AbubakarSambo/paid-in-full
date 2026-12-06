@@ -49,6 +49,7 @@ export function RequisitionForm({ open, onClose, onSaved }: { open: boolean; onC
   const [isBundle, setIsBundle] = useState(false)
   const [bundleLabel, setBundleLabel] = useState('')
   const [items, setItems] = useState<Item[]>([newItem()])
+  const [bundleFiles, setBundleFiles] = useState<File[]>([])
   const [bu, setBu] = useState<{ costCenterId: string | null; locationId: string | null }>({ costCenterId: null, locationId: null })
   const [reason, setReason] = useState('')
   const [remarks, setRemarks] = useState('')
@@ -74,6 +75,7 @@ export function RequisitionForm({ open, onClose, onSaved }: { open: boolean; onC
     setIsBundle(false)
     setBundleLabel('')
     setItems([newItem()])
+    setBundleFiles([])
     setBu({ costCenterId: null, locationId: null })
     setReason('')
     setRemarks('')
@@ -152,13 +154,13 @@ export function RequisitionForm({ open, onClose, onSaved }: { open: boolean; onC
           }),
         ]
       }
-      for (let idx = 0; idx < rows.length; idx++) {
-        for (const f of list[idx]?.files ?? []) {
-          try {
-            await requisitionsApi.uploadAttachment(rows[idx].id, f)
-          } catch (e) {
-            toast.error(`${f.name}: ${apiErrorMessage(e, 'upload failed')}`)
-          }
+      // A bundle's items share one set of files, so everything goes up once, on the first item.
+      const uploads = isBundle ? [...bundleFiles, ...list.flatMap((i) => i.files)] : list[0]?.files ?? []
+      for (const f of uploads) {
+        try {
+          await requisitionsApi.uploadAttachment(rows[0].id, f)
+        } catch (e) {
+          toast.error(`${f.name}: ${apiErrorMessage(e, 'upload failed')}`)
         }
       }
       qc.invalidateQueries({ queryKey: requisitionKeys.all })
@@ -312,7 +314,7 @@ export function RequisitionForm({ open, onClose, onSaved }: { open: boolean; onC
                     <div className="flex h-11 items-center rounded-xl bg-surface2 px-3 text-sm font-bold tabular-nums">{formatNaira(itemTotal(i))}</div>
                   </Field>
                 </div>
-                <FilePick label="Attach quote / pro-forma" files={i.files} onChange={(files) => setItem(i.key, { files })} />
+                {!isBundle && <FilePick label="Attach quote / pro-forma" files={i.files} onChange={(files) => setItem(i.key, { files })} />}
               </div>
             ))}
             {isBundle && (
@@ -324,6 +326,18 @@ export function RequisitionForm({ open, onClose, onSaved }: { open: boolean; onC
                   Total <span className="font-bold tabular-nums">{formatNaira(total)}</span>
                 </span>
               </div>
+            )}
+            {isBundle && (
+              <Field label="Invoice / attachments" hint="Shared by every item in this bundle. Pick several at once. PDF or images, up to 10 MB each">
+                <FilePick
+                  label="Attach invoice or quote"
+                  files={[...bundleFiles, ...items.flatMap((i) => i.files)]}
+                  onChange={(files) => {
+                    setBundleFiles(files)
+                    setItems((is) => is.map((i) => ({ ...i, files: [] })))
+                  }}
+                />
+              </Field>
             )}
           </div>
 

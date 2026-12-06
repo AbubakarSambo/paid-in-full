@@ -32,6 +32,7 @@ import {
 import { QueueAttachmentsService, UploadedFileLike } from '../queue/queue-attachments.service';
 import { ProcurementService } from './procurement.service';
 import { GroupableLine, QueuedBundle, departmentKey, planBundle } from './bundle-grouping';
+import { ensureRequisitionAttachmentGroup } from './attachment-group';
 import {
   CreateRequisitionBundleDto,
   CreateRequisitionDto,
@@ -350,6 +351,8 @@ export class RequisitionsService {
     const { workspaceId } = user;
     await this.assertEnabled(workspaceId);
     const bundleId = randomUUID();
+    // One group for the whole bundle, so one invoice shows on every item.
+    const attachmentGroupId = randomUUID();
     const label = dto.bundleLabel.trim();
     if (!label) throw new BadRequestException('Bundle name is required');
     const ids = await this.prisma.$transaction(async (tx) => {
@@ -373,6 +376,7 @@ export class RequisitionsService {
             total: round2(units * item.unitAmount),
             bundleId,
             bundleLabel: label,
+            attachmentGroupId,
             status: 'DRAFT',
           },
         });
@@ -894,18 +898,8 @@ export class RequisitionsService {
     if (!this.isOwner(req, user) && !canProcure(user)) {
       throw new ForbiddenException('You can only add files to your own requisitions');
     }
-    let groupId = req.attachmentGroupId;
-    if (!groupId) {
-      groupId = randomUUID();
-      await this.prisma.requisition.update({ where: { id: req.id }, data: { attachmentGroupId: groupId } });
-      // Keep a queue item pushed from this requisition on the same group.
-      if (req.queueItem) {
-        await this.prisma.queueItem.updateMany({
-          where: { id: req.queueItem.id, workspaceId, attachmentGroupId: null },
-          data: { attachmentGroupId: groupId },
-        });
-      }
-    }
+    // Shared by every item of a bundle, and by the queue lines pushed from them.
+    const groupId = await ensureRequisitionAttachmentGroup(this.prisma, workspaceId, req.id);
     return this.attachments.upload(workspaceId, user.id, file, { attachmentGroupId: groupId });
   }
 
