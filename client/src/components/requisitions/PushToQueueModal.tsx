@@ -5,10 +5,10 @@ import { Info } from 'lucide-react'
 import { Modal } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
-import { formatNaira, formatRatePct } from '@/lib/money'
+import { formatNaira } from '@/lib/money'
 import { whtApi } from '@/lib/api/spend'
 import { usePermissions } from '@/lib/permissions'
-import { computeWht } from '@/components/shared/WhtPanel'
+import { computeWht, WhtPanel } from '@/components/shared/WhtPanel'
 import { requisitionKeys, requisitionsApi } from '@/lib/api/requisitions'
 import { apiErrorMessage, apiErrors, queueKeys } from '@/lib/api/queue'
 import type { RequisitionRow } from '@/types/requisitions'
@@ -131,26 +131,22 @@ export function PushToQueueModal({ rows, onClose, onDone }: { rows: RequisitionR
   const ready = (rows ?? []).every((r) => lines[r.id]?.payCategoryId && lines[r.id]?.coaTagId)
   const total = (rows ?? []).reduce((s, r) => s + Number(r.total), 0)
 
-  // What the server will apply to each line when nothing is picked by hand.
+  const coaName = (l?: Line) => activeCategories.find((c) => c.id === l?.payCategoryId)?.coaTags?.find((t) => t.id === l?.coaTagId)?.name
+
+  // Footer total: the same lookups (and cache keys) as each line's WhtPanel.
   const resolved = useQueries({
     queries: (rows ?? []).map((r) => {
       const l = lines[r.id]
-      const coa = activeCategories.find((c) => c.id === l?.payCategoryId)?.coaTags?.find((t) => t.id === l?.coaTagId)?.name
+      const coa = coaName(l)
       const vendorId = r.vendorId ?? undefined
       return {
         queryKey: ['wht', 'resolve', vendorId ?? null, coa ?? null],
         queryFn: () => whtApi.resolve({ vendorId, coa }),
-        enabled: !!coa,
         staleTime: 30_000,
       }
     }),
   })
-  const whtOf = (r: RequisitionRow, i: number) => {
-    const picked = lines[r.id]?.wht ?? null
-    const rate = picked ?? resolved[i]?.data?.rate ?? 0
-    return { picked, rate, ...computeWht(Number(r.total), rate) }
-  }
-  const whtTotal = (rows ?? []).reduce((s, r, i) => s + whtOf(r, i).wht, 0)
+  const whtTotal = (rows ?? []).reduce((sum, r, i) => sum + computeWht(Number(r.total), lines[r.id]?.wht ?? resolved[i]?.data?.rate ?? 0).wht, 0)
 
   const renderSelects = (v: Line, onChange: (p: Partial<Line>) => void) => {
     const cat = activeCategories.find((c) => c.id === v.payCategoryId)
@@ -220,7 +216,7 @@ export function PushToQueueModal({ rows, onClose, onDone }: { rows: RequisitionR
         </div>
       </div>
       <div className="space-y-2">
-        {(rows ?? []).map((r, i) => (
+        {(rows ?? []).map((r) => (
           <div key={r.id} className={cn('rounded-xl border p-2', errors[r.id] ? 'border-red/50 bg-red/5' : 'border-border')}>
             <div className="mb-2 flex items-start justify-between gap-2 text-sm">
               <div className="min-w-0">
@@ -234,15 +230,18 @@ export function PushToQueueModal({ rows, onClose, onDone }: { rows: RequisitionR
             <div className="grid grid-cols-2 gap-2 md:grid-cols-5">
               {lines[r.id] && renderSelects(lines[r.id], (p) => setLine(r.id, p))}
             </div>
-            <div className="mt-2 flex flex-wrap items-center gap-1">
-              <span className="mr-1 text-[11px] text-text-dim">WHT</span>
-              {canApprove && <WhtChips value={whtOf(r, i).picked} onPick={(wht) => setLine(r.id, { wht })} />}
-              <span className="ml-auto text-[11px] tabular-nums text-text-muted">
-                {whtOf(r, i).wht > 0
-                  ? `${formatRatePct(whtOf(r, i).rate)} · WHT ${formatNaira(whtOf(r, i).wht)} · net ${formatNaira(whtOf(r, i).net)}`
-                  : 'No WHT'}
-              </span>
-            </div>
+            {lines[r.id] && (
+              <div className="mt-2">
+                <WhtPanel
+                  vendorId={r.vendorId}
+                  coa={coaName(lines[r.id])}
+                  total={Number(r.total)}
+                  overrideRate={lines[r.id].wht}
+                  onOverrideChange={(wht) => setLine(r.id, { wht })}
+                  disabled={!canApprove}
+                />
+              </div>
+            )}
             {errors[r.id] && <div className="mt-1 text-[11px] text-red">{errors[r.id]}</div>}
           </div>
         ))}
@@ -250,7 +249,7 @@ export function PushToQueueModal({ rows, onClose, onDone }: { rows: RequisitionR
       <div className="mt-3 flex items-start gap-2 text-[11px] text-text-muted">
         <Info size={12} className="mt-0.5 shrink-0" />
         {canApprove
-          ? 'Pick 2% or 5% to withhold tax on a line. With neither picked, the vendor or COA rate applies.'
+          ? 'Pick 2% or 5%, or tick Override rate to type another. Otherwise the vendor or COA rate applies.'
           : 'WHT follows the vendor or COA rate. An approver can change it from the queue item’s details.'}{' '}
         Items with the same department, vendor and date are bundled together, up to 80 per bundle.
       </div>
