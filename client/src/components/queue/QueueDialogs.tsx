@@ -26,16 +26,18 @@ export function SplitDialog({ item, onClose }: { item: QueueListItem | null; onC
     if (!item) return
     setMode('even')
     setParts(2)
-    const half = Math.round((item.total / 2) * 100) / 100
     setLines([
-      { amount: String(half), description: '' },
-      { amount: String(Math.round((item.total - half) * 100) / 100), description: '' },
+      { amount: String(Math.round((item.total / 2) * 100) / 100), description: '' },
+      { amount: '', description: '' },
     ])
   }, [item])
 
   const total = item?.total ?? 0
-  const sum = lines.reduce((s, l) => s + (Number(l.amount) || 0), 0)
-  const balanced = Math.abs(sum - total) < 0.01
+  // Custom amounts: the last line is always whatever is left of the total (worked in kobo).
+  const kobo = (v: string) => Math.round((Number(v) || 0) * 100)
+  const typed = lines.slice(0, -1)
+  const balance = (Math.round(total * 100) - typed.reduce((s, l) => s + kobo(l.amount), 0)) / 100
+  const complete = typed.every((l) => kobo(l.amount) > 0) && balance > 0
 
   const split = useMutation({
     mutationFn: () =>
@@ -43,7 +45,12 @@ export function SplitDialog({ item, onClose }: { item: QueueListItem | null; onC
         item!.id,
         mode === 'even'
           ? { parts }
-          : { lines: lines.map((l) => ({ amount: Number(l.amount), description: l.description.trim() || undefined })) },
+          : {
+              lines: lines.map((l, i) => ({
+                amount: i === lines.length - 1 ? balance : kobo(l.amount) / 100,
+                description: l.description.trim() || undefined,
+              })),
+            },
       ),
     onSuccess: () => {
       toast.success('Item split')
@@ -86,10 +93,12 @@ export function SplitDialog({ item, onClose }: { item: QueueListItem | null; onC
               {lines.map((l, i) => (
                 <div key={i} className="flex gap-2">
                   <Input
-                    className="w-32"
+                    className={cn('w-32', i === lines.length - 1 && 'bg-surface2 font-semibold', i === lines.length - 1 && balance <= 0 && 'text-red')}
                     type="number"
                     step="any"
-                    value={l.amount}
+                    aria-label={i === lines.length - 1 ? 'Balance' : `Amount ${i + 1}`}
+                    readOnly={i === lines.length - 1}
+                    value={i === lines.length - 1 ? balance : l.amount}
                     onChange={(e) => setLines((ls) => ls.map((x, j) => (j === i ? { ...x, amount: e.target.value } : x)))}
                   />
                   <Input
@@ -98,19 +107,23 @@ export function SplitDialog({ item, onClose }: { item: QueueListItem | null; onC
                     onChange={(e) => setLines((ls) => ls.map((x, j) => (j === i ? { ...x, description: e.target.value } : x)))}
                   />
                   {lines.length > 2 && (
-                    <button className="px-2 text-text-dim hover:text-red" onClick={() => setLines((ls) => ls.filter((_, j) => j !== i))}>
+                    // The balance line can't be removed; the hidden button keeps the columns aligned.
+                    <button
+                      aria-label="Remove line"
+                      className={cn('px-2 text-text-dim hover:text-red', i === lines.length - 1 && 'invisible')}
+                      onClick={() => setLines((ls) => ls.filter((_, j) => j !== i))}
+                    >
                       <X size={14} />
                     </button>
                   )}
                 </div>
               ))}
               <div className="flex items-center justify-between text-xs">
-                <button className="inline-flex items-center gap-1 font-semibold text-gold" onClick={() => setLines((ls) => [...ls, { amount: '', description: '' }])}>
+                <button className="inline-flex items-center gap-1 font-semibold text-gold" onClick={() => setLines((ls) => [...ls.slice(0, -1), { amount: '', description: '' }, ls[ls.length - 1]])}>
                   <Plus size={12} /> Add line
                 </button>
-                <span className={balanced ? 'text-green' : 'text-orange'}>
-                  {formatNaira(sum)} of {formatNaira(total)}
-                  {!balanced && ` · ${formatNaira(total - sum)} left`}
+                <span className={balance > 0 ? 'text-text-dim' : 'text-red'}>
+                  {balance > 0 ? 'The last line is the balance' : `Amounts above must be less than ${formatNaira(total)}`}
                 </span>
               </div>
             </div>
@@ -121,7 +134,7 @@ export function SplitDialog({ item, onClose }: { item: QueueListItem | null; onC
         <Button variant="outline" size="sm" onClick={onClose}>
           Cancel
         </Button>
-        <Button size="sm" disabled={mode === 'custom' && !balanced} isLoading={split.isPending} onClick={() => split.mutate()}>
+        <Button size="sm" disabled={mode === 'custom' && !complete} isLoading={split.isPending} onClick={() => split.mutate()}>
           Split
         </Button>
       </ModalFooter>
