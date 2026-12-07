@@ -75,6 +75,9 @@ interface DescriptionIssue {
   issues: string[];
 }
 
+/** WHT rates a poster may apply at push time: goods 2%, professional services 5%. */
+const PUSH_WHT_RATES = [0.02, 0.05];
+
 @Injectable()
 export class RequisitionsService {
   constructor(
@@ -620,8 +623,9 @@ export class RequisitionsService {
   async pushToQueue(user: CurrentUserData, dto: PushToQueueDto) {
     const { workspaceId } = user;
     await this.assertEnabled(workspaceId);
-    if (!canApprove(user) && dto.lines.some((l) => l.whtRateOverride != null)) {
-      throw new ForbiddenException('Approver role required to set or override WHT');
+    // Whoever pushes may apply the two standard rates; any other figure (including 0) needs an approver.
+    if (!canApprove(user) && dto.lines.some((l) => l.whtRateOverride != null && !PUSH_WHT_RATES.includes(l.whtRateOverride))) {
+      throw new ForbiddenException('Approver role required to set a custom WHT rate');
     }
     const defaults = dto.applyToAll ?? {};
     const ids = dto.lines.map((l) => l.requisitionId);

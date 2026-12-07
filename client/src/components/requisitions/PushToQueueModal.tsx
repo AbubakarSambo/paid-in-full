@@ -111,7 +111,7 @@ export function PushToQueueModal({ rows, onClose, onDone }: { rows: RequisitionR
             costCenterId: l.costCenterId || undefined,
             locationId: l.locationId || undefined,
             pnlPeriod: l.pnlPeriod || undefined,
-            whtRateOverride: canApprove ? (l.wht ?? undefined) : undefined,
+            whtRateOverride: l.wht ?? undefined,
           }
         }),
       ),
@@ -204,12 +204,10 @@ export function PushToQueueModal({ rows, onClose, onDone }: { rows: RequisitionR
         <div className="col-span-2 text-[11px] font-semibold uppercase tracking-wider text-gold md:col-span-1">Apply to all</div>
         {renderSelects(all, (p) => setAll((a) => ({ ...a, ...p })))}
         <div className="col-span-2 flex flex-wrap items-center justify-end gap-2 md:col-span-6">
-          {canApprove && (
-            <div className="mr-auto flex flex-wrap items-center gap-1">
-              <span className="mr-1 text-[11px] text-text-dim">WHT</span>
-              <WhtChips value={all.wht} onPick={(wht) => setAll((a) => ({ ...a, wht }))} />
-            </div>
-          )}
+          <div className="mr-auto flex flex-wrap items-center gap-1">
+            <span className="mr-1 text-[11px] text-text-dim">WHT</span>
+            <WhtChips value={all.wht} onPick={(wht) => setAll((a) => ({ ...a, wht }))} />
+          </div>
           <Button size="sm" variant="outline" onClick={applyAll}>
             Apply to all lines
           </Button>
@@ -238,7 +236,7 @@ export function PushToQueueModal({ rows, onClose, onDone }: { rows: RequisitionR
                   total={Number(r.total)}
                   overrideRate={lines[r.id].wht}
                   onOverrideChange={(wht) => setLine(r.id, { wht })}
-                  disabled={!canApprove}
+                  allowCustom={canApprove}
                 />
               </div>
             )}
@@ -250,7 +248,7 @@ export function PushToQueueModal({ rows, onClose, onDone }: { rows: RequisitionR
         <Info size={12} className="mt-0.5 shrink-0" />
         {canApprove
           ? 'Pick 2% or 5%, or tick Override rate to type another. Otherwise the vendor or COA rate applies.'
-          : 'WHT follows the vendor or COA rate. An approver can change it from the queue item’s details.'}{' '}
+          : 'Pick 2% or 5% to withhold tax on a line (click again to remove). Otherwise the vendor or COA rate applies.'}{' '}
         Items with the same department, vendor and date are bundled together, up to 80 per bundle.
       </div>
       <ModalFooter>

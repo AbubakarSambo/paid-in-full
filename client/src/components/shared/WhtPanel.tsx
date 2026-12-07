@@ -44,6 +44,7 @@ export function WhtPanel({
   onChange,
   disabled,
   compact,
+  allowCustom = true,
 }: {
   vendorId?: string | null
   coa?: string | null
@@ -53,6 +54,8 @@ export function WhtPanel({
   onChange?: (v: WhtComputed) => void
   disabled?: boolean
   compact?: boolean
+  /** False = only the 2% / 5% chips (click again to remove); no free-typed rate. */
+  allowCustom?: boolean
 }) {
   const { data: resolved, isFetching } = useQuery({
     queryKey: ['wht', 'resolve', vendorId ?? null, coa ?? null],
@@ -85,9 +88,10 @@ export function WhtPanel({
               key={q.rate}
               type="button"
               disabled={disabled}
-              onClick={() => onOverrideChange(q.rate)}
+              aria-pressed={override && overrideRate === q.rate}
+              onClick={() => onOverrideChange(!allowCustom && overrideRate === q.rate ? null : q.rate)}
               className={cn(
-                'rounded-full border px-2 py-0.5 text-[11px]',
+                'rounded-full border px-2 py-0.5 text-[11px] disabled:cursor-not-allowed disabled:opacity-40',
                 override && overrideRate === q.rate ? 'border-gold bg-gold/15 text-gold' : 'border-border text-text-dim hover:border-gold hover:text-gold',
               )}
             >
@@ -118,7 +122,7 @@ export function WhtPanel({
       </div>
       <div className="mt-2 flex flex-wrap items-center gap-3">
         <MicroChip className="text-text-dim">{isFetching && !override ? 'Resolving…' : label}</MicroChip>
-        <label className="flex items-center gap-1.5 text-xs">
+        {allowCustom && <label className={cn('flex items-center gap-1.5 text-xs', disabled && 'opacity-40')}>
           <input
             type="checkbox"
             disabled={disabled}
@@ -126,8 +130,8 @@ export function WhtPanel({
             onChange={(e) => onOverrideChange(e.target.checked ? resolved?.rate ?? 0 : null)}
           />
           Override rate
-        </label>
-        {override && (
+        </label>}
+        {allowCustom && override && (
           <div className="flex w-28 items-center gap-1">
             <Input
               value={pct}
