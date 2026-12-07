@@ -72,7 +72,7 @@ export function DisburseModal({ batchId, batchRef, onClose, resumeClientRequestI
     for (const l of payable) next[l.id] = { checked: l.selectable, amount: amountString(l.outstanding) }
     setSel(next)
   }, [detailQ.data, payable])
-  const [aggregate, setAggregate] = useState(false)
+  const [aggregate, setAggregate] = useState(true)
 
   const lineError = (l: BatchLine): string | null => {
     const s = sel[l.id]
