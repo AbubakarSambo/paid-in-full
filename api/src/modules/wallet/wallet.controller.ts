@@ -1,7 +1,8 @@
-import { Body, Controller, Delete, Get, Patch, Post, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Patch, Post, Query, Req } from '@nestjs/common';
+import { Request } from 'express';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Capability, CurrentUser, CurrentUserData, PaginationDto, RequireCapability } from '../../common';
-import { LinkReservedAccountDto, SetPayoutProviderDto, ProvisionReservedAccountDto, RenameReservedAccountDto, TopUpDto, WalletLedgerQueryDto } from './dto';
+import { LinkReservedAccountDto, SetPayoutProviderDto, ConnectNuvionDto, ProvisionReservedAccountDto, RenameReservedAccountDto, TopUpDto, WalletLedgerQueryDto } from './dto';
 import { WalletService } from './wallet.service';
 
 @ApiTags('Wallet')
@@ -33,6 +34,21 @@ export class WalletController {
   @ApiOperation({ summary: 'Super admin: switch the wallet this company pays from' })
   setPayoutProvider(@CurrentUser() user: CurrentUserData, @Body() dto: SetPayoutProviderDto) {
     return this.walletService.setPayoutProvider(user.workspaceId, user, dto.provider);
+  }
+
+  @Post('nuvion-key')
+  @RequireCapability(Capability.SUPER_ADMIN)
+  @ApiOperation({ summary: "Super admin: save this company's Nuvion API key and turn on payment updates" })
+  connectNuvion(@CurrentUser() user: CurrentUserData, @Body() dto: ConnectNuvionDto, @Req() req: Request) {
+    const host = req.get('x-forwarded-host') ?? req.get('host');
+    const base = process.env.NUVION_WEBHOOK_BASE_URL?.replace(/\/$/, '') || `https://${host}`;
+    return this.walletService.connectNuvion(user.workspaceId, user, dto, base);
+  }
+
+  @Delete('nuvion-key')
+  @RequireCapability(Capability.SUPER_ADMIN)
+  disconnectNuvion(@CurrentUser() user: CurrentUserData) {
+    return this.walletService.disconnectNuvion(user.workspaceId, user);
   }
 
   @Get('ledger')

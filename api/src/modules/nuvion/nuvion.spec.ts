@@ -28,11 +28,12 @@ function build(routes: Record<string, () => ReturnType<typeof reply>> = {}, save
     return all[key]();
   }) as any;
   const config: any = { get: (k: string) => ({ 'nuvion.apiKey': 'k', 'nuvion.baseUrl': 'https://api.nuvion.test' })[k] };
-  const prisma: any = { nuvionRecipient: { findUnique: jest.fn().mockResolvedValue(saved), upsert: jest.fn() } };
+  const prisma: any = { nuvionConnection: { findUnique: jest.fn().mockResolvedValue(null) }, nuvionRecipient: { findUnique: jest.fn().mockResolvedValue(saved), upsert: jest.fn() } };
   return { svc: new NuvionService(config, prisma), calls, prisma };
 }
 
 const params = {
+  workspaceId: 'w1',
   amount: 3_500.55,
   reference: 'PIFABC',
   narration: 'SEFEBATCH Ọlá & Sons',
@@ -138,13 +139,13 @@ describe('Nuvion transfers', () => {
   });
 
   it('reads the available balance in naira, and unknown is not zero', async () => {
-    await expect(build().svc.getWalletBalance()).resolves.toEqual({ available: 4_900, reason: null });
-    await expect(build({ 'GET /accounts': () => reply(500, {}) }).svc.getWalletBalance()).resolves.toMatchObject({ available: null });
+    await expect(build().svc.getWalletBalance('w1')).resolves.toEqual({ available: 4_900, reason: null });
+    await expect(build({ 'GET /accounts': () => reply(500, {}) }).svc.getWalletBalance('w1')).resolves.toMatchObject({ available: null });
   });
 });
 
 describe('Nuvion status check', () => {
-  const lookup = (body: unknown, status = 200) => build({ 'GET /transfers': () => reply(status, body) }).svc.getTransferStatus('PIFABC');
+  const lookup = (body: unknown, status = 200) => build({ 'GET /transfers': () => reply(status, body) }).svc.getTransferStatus('w1', 'PIFABC');
 
   it('reads the matching transfer', async () => {
     await expect(lookup({ data: { data: [{ unique_reference: 'PIFABC', status: 'successful' }] } })).resolves.toMatchObject({ status: 'SUCCESS' });

@@ -4,7 +4,7 @@ import { toast } from 'sonner'
 import { apiErrorMessage } from '@/lib/api/batches'
 import { walletApi, walletKeys } from '@/lib/api/wallet'
 import { naira } from '@/components/batches/shared'
-import type { PayoutProvider } from '@/types/wallet'
+import type { PayoutProvider, PayoutWallets } from '@/types/wallet'
 
 const WALLETS: Array<{ id: PayoutProvider; label: string }> = [
   { id: 'monnify', label: 'Monnify' },
@@ -64,10 +64,90 @@ export default function PayoutWalletSwitch() {
       </div>
       {d.nuvion.usedBy.length > 0 && (
         <p className="mt-2 text-xs text-orange">
-          {d.active === 'nuvion' ? 'Nuvion is also set for' : 'Nuvion is in use by'} {d.nuvion.usedBy.join(', ')}. Only one company can use it.
+          This Nuvion account is used by {d.nuvion.usedBy.join(', ')}. Add {d.company}'s own API key below.
         </p>
       )}
       {d.nuvion.configured && d.nuvion.reason && <p className="mt-2 text-xs text-orange">{d.nuvion.reason}</p>}
+      <NuvionKey wallets={d} />
     </div>
+  )
+}
+
+const UPDATES = {
+  on: 'Payment updates are on.',
+  paused: 'Nuvion has paused payment updates. Save the key again to turn them back on.',
+  off: 'Payment updates are off. Save the key to turn them on.',
+}
+
+function NuvionKey({ wallets: d }: { wallets: PayoutWallets }) {
+  const qc = useQueryClient()
+  const [apiKey, setApiKey] = useState('')
+  const [accountId, setAccountId] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  const run = async (action: () => Promise<PayoutWallets & { warning?: string | null }>, done: string) => {
+    setBusy(true)
+    try {
+      const { warning } = await action()
+      if (warning) toast.warning(warning)
+      else toast.success(done)
+      setApiKey('')
+      setAccountId('')
+      await qc.invalidateQueries({ queryKey: walletKeys.all })
+    } catch (err) {
+      toast.error(await apiErrorMessage(err))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const input = 'w-full rounded-lg border border-border bg-transparent px-3 py-2 text-sm'
+
+  return (
+    <form
+      className="mt-4 space-y-2 border-t border-border pt-3"
+      onSubmit={(e) => {
+        e.preventDefault()
+        void run(() => walletApi.connectNuvion(apiKey.trim(), accountId.trim()), `Nuvion key saved for ${d.company}`)
+      }}
+    >
+      <p className="text-sm font-semibold">Nuvion API key for {d.company}</p>
+      <p className={`text-xs ${d.nuvion.ownKey && d.nuvion.updates === 'on' ? 'text-text-dim' : 'text-orange'}`}>
+        {d.nuvion.ownKey
+          ? `Own key saved (account …${d.nuvion.accountEnding}). ${UPDATES[d.nuvion.updates]}`
+          : 'No key of its own, so payment updates are off.'}
+      </p>
+      <input
+        type="password"
+        autoComplete="off"
+        value={apiKey}
+        onChange={(e) => setApiKey(e.target.value)}
+        placeholder={d.nuvion.ownKey ? 'Replace the key' : 'Paste the API key'}
+        aria-label="Nuvion API key"
+        className={input}
+      />
+      <input
+        value={accountId}
+        onChange={(e) => setAccountId(e.target.value)}
+        placeholder="Account ID (only if there is more than one naira account)"
+        aria-label="Nuvion account ID"
+        className={input}
+      />
+      <div className="flex gap-3">
+        <button type="submit" disabled={busy || apiKey.trim().length < 8} className="rounded-lg border border-gold px-3 py-1.5 text-sm text-gold disabled:opacity-50">
+          Save key
+        </button>
+        {d.nuvion.ownKey && (
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => window.confirm(`Remove ${d.company}'s Nuvion key?`) && void run(() => walletApi.disconnectNuvion(), 'Nuvion key removed')}
+            className="text-sm text-text-dim underline disabled:opacity-50"
+          >
+            Remove key
+          </button>
+        )}
+      </div>
+    </form>
   )
 }

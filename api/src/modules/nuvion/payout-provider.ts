@@ -14,16 +14,30 @@ export async function payoutProviderOf(db: Pick<Prisma.TransactionClient, 'appCo
 }
 
 /**
- * There is one Nuvion account and its balance is the only limit on what is paid from it, so only
- * one company may be on it at a time. Returns the others that are.
+ * A Nuvion account's balance is the only limit on what is paid from it, so no two companies may pay
+ * from the same one. Companies with their own key have their own account; the server key's account
+ * serves one company only. Returns the other companies using the account this one would use.
  */
-export async function otherNuvionCompanies(db: Pick<Prisma.TransactionClient, 'appConfig'>, workspaceId: string): Promise<string[]> {
-  const rows = await db.appConfig.findMany({
-    where: { key: PAYOUT_PROVIDER_KEY, workspaceId: { not: workspaceId } },
-    select: { value: true, workspace: { select: { name: true } } },
-  });
-  return rows.filter((r) => r.value === 'nuvion').map((r) => r.workspace.name);
+export async function otherNuvionCompanies(
+  db: Pick<Prisma.TransactionClient, 'appConfig' | 'nuvionConnection'>,
+  workspaceId: string,
+  sharedAccountId: string | null,
+): Promise<string[]> {
+  const connections = await db.nuvionConnection.findMany({ select: { workspaceId: true, accountId: true, workspace: { select: { name: true } } } });
+  const own = connections.find((c) => c.workspaceId === workspaceId);
+  const account = own?.accountId ?? sharedAccountId;
+  const names = connections.filter((c) => c.workspaceId !== workspaceId && c.accountId === account).map((c) => c.workspace.name);
+
+  if (!own || own.accountId === sharedAccountId) {
+    const rows = await db.appConfig.findMany({
+      where: { key: PAYOUT_PROVIDER_KEY, workspaceId: { not: workspaceId } },
+      select: { value: true, workspaceId: true, workspace: { select: { name: true } } },
+    });
+    const keyed = new Set(connections.map((c) => c.workspaceId));
+    names.push(...rows.filter((r) => r.value === 'nuvion' && !keyed.has(r.workspaceId)).map((r) => r.workspace.name));
+  }
+  return names;
 }
 
 export const nuvionTakenMessage = (companies: string[]) =>
-  `The Nuvion wallet is also set for ${companies.join(', ')}. Only one company can use it: move the other to Monnify first.`;
+  `This Nuvion account is also used by ${companies.join(', ')}. Each company needs its own Nuvion API key.`;

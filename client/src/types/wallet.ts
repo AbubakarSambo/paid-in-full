@@ -6,7 +6,15 @@ export interface PayoutWallets {
   company: string
   active: PayoutProvider
   monnify: { available: number | null; reason: string | null }
-  nuvion: { available: number | null; reason: string | null; configured: boolean; usedBy: string[] }
+  nuvion: {
+    available: number | null
+    reason: string | null
+    configured: boolean
+    usedBy: string[]
+    ownKey: boolean
+    accountEnding: string | null
+    updates: 'on' | 'paused' | 'off'
+  }
 }
 
 export interface WalletBalance {
