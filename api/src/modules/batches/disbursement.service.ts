@@ -176,22 +176,22 @@ export class DisbursementService {
     const [whtAccount, balance, live] = await Promise.all([
       getWhtAccount(this.prisma, workspaceId),
       this.wallet.getBalance(workspaceId),
-      this.wallet.payoutWalletBalance(provider),
+      this.wallet.payoutWalletBalance(workspaceId, provider),
     ]);
     const evaluation = this.evaluate(batch.items, dto, whtAccount, false, provider);
     // Nuvion payments are limited by the Nuvion wallet alone; the in-app balance is money held in Monnify.
     const onNuvion = provider === 'nuvion';
     const balanceUnknown = onNuvion && live.available === null && !!live.reason;
     if (onNuvion) {
-      const others = await otherNuvionCompanies(this.prisma, workspaceId);
+      const others = await otherNuvionCompanies(this.prisma, workspaceId, await this.nuvion.sharedAccountId());
       if (others.length) evaluation.errors.push(nuvionTakenMessage(others));
-      if (!this.nuvion.configured) evaluation.errors.push(NUVION_NOT_SET_UP);
+      if (!(await this.nuvion.configured(workspaceId))) evaluation.errors.push(NUVION_NOT_SET_UP);
       else if (balanceUnknown) evaluation.errors.push(NUVION_UNREADABLE);
     }
     const cover =
       live.available === null
         ? null
-        : payoutWalletCover(evaluation.total, evaluation.transferCount, live.available, await this.wallet.reservedInFlight(this.prisma, provider));
+        : payoutWalletCover(evaluation.total, evaluation.transferCount, live.available, await this.wallet.reservedInFlight(this.prisma, workspaceId, provider));
     const readyToSend = onNuvion
       ? (cover?.sendable ?? (balanceUnknown ? 0 : evaluation.total))
       : cover
@@ -307,7 +307,8 @@ export class DisbursementService {
 
     const provider = await payoutProviderOf(this.prisma, workspaceId);
     // Read outside the transaction: no database locks are held while waiting on the provider.
-    const live = await this.wallet.payoutWalletBalance(provider);
+    const live = await this.wallet.payoutWalletBalance(workspaceId, provider);
+    const sharedAccountId = provider === 'nuvion' ? await this.nuvion.sharedAccountId() : null;
     if (live.available === null && live.reason) {
       // Both providers refuse a transfer they cannot fund, so an unreadable balance does not stop payouts.
       this.logger.warn(`Payout wallet balance unavailable, sending without the pre-check: ${live.reason}`);
@@ -317,7 +318,7 @@ export class DisbursementService {
     let plan: DisbursePlan;
     try {
       plan = await runIdempotent(this.prisma, workspaceId, IDEMPOTENCY_ACTION, dto.clientRequestId, async (tx) => {
-        const built = await this.buildAndPersistPlan(tx, user, batchId, dto, provider, live);
+        const built = await this.buildAndPersistPlan(tx, user, batchId, dto, provider, live, sharedAccountId);
         fresh = true;
         return built;
       });
@@ -331,7 +332,7 @@ export class DisbursementService {
     }
     if (plan.batchId !== batchId) throw new BadRequestException('This clientRequestId was already used for another batch');
 
-    await this.sendTransfers(plan, !fresh);
+    await this.sendTransfers(workspaceId, plan, !fresh);
     const result = await this.resolveResult(workspaceId, plan);
     if (fresh) void this.notifyResult(workspaceId, result);
     void this.sheets.syncBatch(workspaceId, batchId); // spec §9: sync on disbursement (never throws)
@@ -345,6 +346,7 @@ export class DisbursementService {
     dto: DisburseBatchDto,
     provider: PayoutProvider,
     live: { available: number | null; reason: string | null },
+    sharedAccountId: string | null,
   ): Promise<DisbursePlan> {
     const workspaceId = user.workspaceId;
     await lockWallet(tx, workspaceId);
@@ -354,8 +356,8 @@ export class DisbursementService {
     const onNuvion = provider === 'nuvion';
     const liveBalance = live.available;
     if (onNuvion) {
-      if (!this.nuvion.configured) throw new BadRequestException(NUVION_NOT_SET_UP);
-      const others = await otherNuvionCompanies(tx, workspaceId);
+      if (!(await this.nuvion.configured(workspaceId))) throw new BadRequestException(NUVION_NOT_SET_UP);
+      const others = await otherNuvionCompanies(tx, workspaceId, sharedAccountId);
       if (others.length) throw new BadRequestException(`Nothing was sent. ${nuvionTakenMessage(others)}`);
       if (liveBalance === null && live.reason) throw new BadRequestException(NUVION_UNREADABLE);
     }
@@ -384,7 +386,7 @@ export class DisbursementService {
     if (liveBalance !== null && evaluation.total > 0) {
       // Serialises payout planning across workspaces so two runs cannot both claim the same money.
       await tx.$queryRaw`SELECT 1 AS ok FROM pg_advisory_xact_lock(hashtext('payout-wallet'))`;
-      const cover = payoutWalletCover(evaluation.total, evaluation.transferCount, liveBalance, await this.wallet.reservedInFlight(tx, provider));
+      const cover = payoutWalletCover(evaluation.total, evaluation.transferCount, liveBalance, await this.wallet.reservedInFlight(tx, workspaceId, provider));
       if (!cover.covered) {
         const sendable = onNuvion ? cover.sendable : Math.min(balance.readyToSend, cover.sendable);
         throw new ShortfallError(
@@ -530,18 +532,18 @@ export class DisbursementService {
   }
 
   /** Phase B: send in chunks ("secure groups"). Never throws for a single transfer's failure. */
-  private async sendTransfers(plan: DisbursePlan, recovery: boolean) {
+  private async sendTransfers(workspaceId: string, plan: DisbursePlan, recovery: boolean) {
     for (let i = 0; i < plan.transfers.length; i += CHUNK_SIZE) {
       const chunk = plan.transfers.slice(i, i + CHUNK_SIZE);
-      await Promise.all(chunk.map((t) => this.sendOne(t, plan.provider ?? 'monnify', recovery).catch((e) => this.logger.error(`Transfer ${t.transferReference}: ${(e as Error).message}`))));
+      await Promise.all(chunk.map((t) => this.sendOne(workspaceId, t, plan.provider ?? 'monnify', recovery).catch((e) => this.logger.error(`Transfer ${t.transferReference}: ${(e as Error).message}`))));
     }
   }
 
-  private transferStatus(provider: string, reference: string) {
-    return provider === 'nuvion' ? this.nuvion.getTransferStatus(reference) : this.monnify.getTransferStatus(reference);
+  private transferStatus(workspaceId: string, provider: string, reference: string) {
+    return provider === 'nuvion' ? this.nuvion.getTransferStatus(workspaceId, reference) : this.monnify.getTransferStatus(reference);
   }
 
-  private submitTransfer(provider: PayoutProvider, t: PlannedTransfer) {
+  private submitTransfer(workspaceId: string, provider: PayoutProvider, t: PlannedTransfer) {
     const params = {
       amount: t.amount,
       reference: t.transferReference,
@@ -553,6 +555,7 @@ export class DisbursementService {
     if (provider === 'monnify') return this.monnify.initiateSingleTransfer(params);
     return this.nuvion.initiateSingleTransfer({
       ...params,
+      workspaceId,
       destinationBankName: t.destinationBankName,
       // Setting up a Nuvion recipient takes several calls. Re-claim the leg right before the money
       // is submitted, so recovery cannot have written it off in the meantime and restarts its wait.
@@ -566,7 +569,7 @@ export class DisbursementService {
     });
   }
 
-  private async sendOne(t: PlannedTransfer, provider: PayoutProvider, recovery: boolean) {
+  private async sendOne(workspaceId: string, t: PlannedTransfer, provider: PayoutProvider, recovery: boolean) {
     const claim = await this.prisma.batchItemPayout.updateMany({
       where: { transferReference: t.transferReference, status: 'PENDING' },
       data: { status: 'PROCESSING' },
@@ -575,7 +578,7 @@ export class DisbursementService {
 
     if (recovery) {
       try {
-        const st = await this.transferStatus(provider, t.transferReference);
+        const st = await this.transferStatus(workspaceId, provider, t.transferReference);
         if (st.status !== 'NOT_FOUND') {
           if (st.status !== 'PENDING') {
             await this.ledger.applyTransferOutcome(t.transferReference, st.status, { message: st.message, source: 'recovery' });
@@ -589,7 +592,7 @@ export class DisbursementService {
     }
 
     try {
-      const res = await this.submitTransfer(provider, t);
+      const res = await this.submitTransfer(workspaceId, provider, t);
       await this.prisma.batchItemPayout.updateMany({
         where: { transferReference: t.transferReference },
         data: { providerResponse: JSON.parse(JSON.stringify(res.raw ?? { status: res.status })) as Prisma.InputJsonValue },
@@ -731,7 +734,7 @@ export class DisbursementService {
       await Promise.all(
         entries.slice(i, i + CHUNK_SIZE).map(async ([ref, ls]) => {
           try {
-            const st = await this.transferStatus(ls[0].provider, ref);
+            const st = await this.transferStatus(ls[0].workspaceId, ls[0].provider, ref);
             if (st.status === 'SUCCESS' || st.status === 'FAILED' || st.status === 'REVERSED') {
               await this.ledger.applyTransferOutcome(ref, st.status, { message: st.message, source: 'status_check' });
               tally[st.status === 'SUCCESS' ? 'success' : st.status === 'FAILED' ? 'failed' : 'reversed']++;

@@ -64,15 +64,16 @@ describe('getDisplayBalance on Nuvion', () => {
 });
 
 describe('setPayoutProvider', () => {
-  function build(open: number, configured = true, others: any[] = []) {
+  function build(open: number, configured = true, others: any[] = [], connections: any[] = []) {
     const upsert = jest.fn();
     const tx: any = {
       $queryRaw: jest.fn(),
       appConfig: { findUnique: jest.fn().mockResolvedValue(null), findMany: jest.fn().mockResolvedValue(others), upsert },
       batchItemPayout: { count: jest.fn().mockResolvedValue(open) },
+      nuvionConnection: { findMany: jest.fn().mockResolvedValue(connections) },
     };
     const prisma: any = { $transaction: (fn: any) => fn(tx) };
-    const svc = new WalletService(prisma, { recordTx: jest.fn() } as any, {} as any, {} as any, { configured } as any);
+    const svc = new WalletService(prisma, { recordTx: jest.fn() } as any, {} as any, {} as any, { configured: async () => configured, sharedAccountId: async () => 'shared' } as any);
     (svc as any).getPayoutWallets = jest.fn();
     return { svc, upsert };
   }
@@ -90,12 +91,24 @@ describe('setPayoutProvider', () => {
   });
 
   it('refuses a second company on Nuvion', async () => {
-    const { svc, upsert } = build(0, true, [{ value: 'nuvion', workspace: { name: 'DF Studios' } }]);
+    const { svc, upsert } = build(0, true, [{ value: 'nuvion', workspaceId: 'df', workspace: { name: 'DF Studios' } }]);
     await expect(svc.setPayoutProvider('w', { id: 'u' } as any, 'nuvion')).rejects.toThrow('DF Studios');
     expect(upsert).not.toHaveBeenCalled();
   });
 
-  it('refuses Nuvion when the server has no key', async () => {
-    await expect(build(0, false).svc.setPayoutProvider('w', { id: 'u' } as any, 'nuvion')).rejects.toThrow('not set up');
+  it('lets a company with its own key join one on the server key', async () => {
+    const df = [{ value: 'nuvion', workspaceId: 'df', workspace: { name: 'DF Studios' } }];
+    const { svc, upsert } = build(0, true, df, [{ workspaceId: 'w', accountId: 'mine', workspace: { name: 'Us' } }]);
+    await svc.setPayoutProvider('w', { id: 'u' } as any, 'nuvion');
+    expect(upsert).toHaveBeenCalled();
+  });
+
+  it("refuses the server key when its account is another company's own", async () => {
+    const { svc } = build(0, true, [], [{ workspaceId: 'df', accountId: 'shared', workspace: { name: 'DF Studios' } }]);
+    await expect(svc.setPayoutProvider('w', { id: 'u' } as any, 'nuvion')).rejects.toThrow('DF Studios');
+  });
+
+  it('refuses Nuvion when there is no key', async () => {
+    await expect(build(0, false).svc.setPayoutProvider('w', { id: 'u' } as any, 'nuvion')).rejects.toThrow('Add a Nuvion API key');
   });
 });

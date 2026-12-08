@@ -36,6 +36,9 @@ export const walletApi = {
   // Payout wallet switch (super admin)
   providers: () => data(api.get<PayoutWallets>('/wallet/providers')),
   setProvider: (provider: PayoutProvider) => data(api.post<PayoutWallets>('/wallet/provider', { provider })),
+  connectNuvion: (apiKey: string, accountId?: string) =>
+    data(api.post<PayoutWallets & { warning: string | null }>('/wallet/nuvion-key', { apiKey, ...(accountId && { accountId }) })),
+  disconnectNuvion: () => data(api.delete<PayoutWallets>('/wallet/nuvion-key')),
 
   // Reserved account (admin)
   provision: (body: ProvisionAccountInput) => data(api.post<WalletAccountInfo>('/wallet/account/provision', body)),
