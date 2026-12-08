@@ -19,6 +19,7 @@ import { PrismaClient, Prisma } from '@prisma/client';
 import * as bcrypt from 'bcrypt';
 import { createHash, randomBytes } from 'crypto';
 import * as fs from 'fs';
+import { outstandingOf } from '../src/modules/wallet/payout-math';
 
 type Row = Record<string, any>;
 type Tx = Prisma.TransactionClient;
@@ -696,6 +697,17 @@ async function main() {
       const ITEM_STATUS: Record<string, string> = { SUCCESS: 'SUCCESS', PARTIAL: 'PENDING', CANCELLED: 'CANCELLED', FAILED: 'FAILED', PENDING: 'PENDING' };
       const itemsByBatch = new Map<string, Row[]>();
       for (const i of biSrc) (itemsByBatch.get(i.batch_id) ?? itemsByBatch.set(i.batch_id, []).get(i.batch_id)!).push(i);
+      // Lovable left lines PARTIAL when only kobo were unpaid. The app counts a shortfall of <= 0.50 as paid, and never
+      // revisits an imported line, so the status has to be right here.
+      const itemStatus = (i: Row) => {
+        const paidUp = String(i.payout_status).toUpperCase() === 'PARTIAL' && num(i.paid_amount) > 0 && outstandingOf(i.total, i.paid_amount) === 0;
+        return paidUp ? 'SUCCESS' : mapEnum('batch item payout_status', i.payout_status, ITEM_STATUS);
+      };
+      const batchStatus = (b: Row, items: Row[]) => {
+        const mapped = mapEnum('batch payout_status', b.payout_status, BATCH_STATUS);
+        const active = items.map(itemStatus).filter((s) => s !== 'CANCELLED');
+        return mapped === 'PARTIAL' && active.length && active.every((s) => s === 'SUCCESS') ? 'SUCCESS' : mapped;
+      };
       const batchCreated = new Map(batchesSrc.map((b) => [b.id as string, b.created_at as Date]));
       const batchRows = batchesSrc.map((b) => {
         const items = itemsByBatch.get(b.id) ?? [];
@@ -705,7 +717,7 @@ async function main() {
         const approver = items.map((i) => i.approved_by).find((u) => hasId('users', u));
         return {
           id: b.id, workspace_id: b.workspace_id, batch_ref: b.batch_ref, pay_category_id: payCatOf(b.workspace_id, null, b.pay_cat), pay_cat: b.pay_cat, pay_cat_color: b.pay_cat_color,
-          date: iso(b.date), total: b.total, payout_status: b.payout_status ? mapEnum('batch payout_status', b.payout_status, BATCH_STATUS) : null,
+          date: iso(b.date), total: b.total, payout_status: b.payout_status ? batchStatus(b, items) : null,
           created_by_id: creator ?? SYSTEM_USER_ID, approved_by_id: approver ?? null, approved_at: iso(approvedAt), cancelled_at: iso(b.cancelled_at),
           cancelled_by_id: ref('users', b.cancelled_by, 'batches.cancelled_by'), cancelled_reason: b.cancelled_reason, synced_to_sheets: b.synced_to_sheets,
           created_at: iso(b.created_at), updated_at: iso(b.created_at), payout_batch_reference: b.payout_batch_reference,
@@ -719,8 +731,8 @@ async function main() {
       const itemRows = biSrc.map((i) => {
         const orphan = i.vendor_id != null && !hasId('vendors', i.vendor_id);
         if (orphan) { orphanLines++; orphanAmount += num(i.total); }
-        const ps = mapEnum('batch item payout_status', i.payout_status, ITEM_STATUS);
-        if (String(i.payout_status).toUpperCase() === 'PARTIAL') partial++;
+        const ps = itemStatus(i);
+        if (String(i.payout_status).toUpperCase() === 'PARTIAL' && ps === 'PENDING') partial++;
         const v = hasId('vendors', i.vendor_id) ? vendorById.get(i.vendor_id) : null;
         const created = iso(i.paid_at ?? batchCreated.get(i.batch_id));
         return {
@@ -972,7 +984,7 @@ async function main() {
         }
       };
       await sums(
-        `select case when upper(payout_status)='PARTIAL' then 'PENDING' else upper(payout_status) end k, count(*) n, sum(total) t from batch_items group by 1`,
+        `select case when upper(payout_status)<>'PARTIAL' then upper(payout_status) when paid_amount > 0 and paid_amount >= coalesce(total,0) - 0.5 then 'SUCCESS' else 'PENDING' end k, count(*) n, sum(round(total::numeric, 2)) t from batch_items group by 1`,
         `select payout_status::text k, count(*) n, sum(total) t from batch_items group by 1`, 'batch_items',
       );
       await sums(`select upper(status) k, count(*) n, sum(total) t from invoices group by 1`, `select status::text k, count(*) n, sum(total) t from invoices group by 1`, 'invoices');
