@@ -171,6 +171,8 @@ export interface DisbursePreview {
   batchId: string
   batchRef: string
   provider: 'monnify' | 'nuvion'
+  /** Nuvion's balance could not be read, so nothing can be sent. */
+  balanceUnknown: boolean
   lines: DisbursePreviewLine[]
   total: number
   whtTotal: number

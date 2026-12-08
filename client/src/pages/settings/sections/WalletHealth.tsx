@@ -18,6 +18,7 @@ export default function WalletHealth() {
   const q = useQuery({ queryKey: walletKeys.summary, queryFn: walletApi.summary })
   const [busy, setBusy] = useState(false)
   const w = q.data
+  const onNuvion = w?.payoutProvider === 'nuvion'
 
   const reconcile = async () => {
     setBusy(true)
@@ -35,9 +36,13 @@ export default function WalletHealth() {
   return (
     <SectionCard
       title="Wallet Health"
-      description="Current balance = confirmed credits − completed and in-flight debits."
+      description={
+        onNuvion
+          ? 'Payments go out from the Nuvion wallet, and its balance is the limit.'
+          : 'Current balance = confirmed credits − completed and in-flight debits.'
+      }
       actions={
-        canPay && (
+        canPay && !onNuvion && (
           <Button variant="outline" size="sm" isLoading={busy} onClick={reconcile}>
             <RefreshCw size={13} /> Reconcile now
           </Button>
@@ -53,29 +58,44 @@ export default function WalletHealth() {
             <span className="text-sm text-text-dim">{w.health.message}</span>
           </div>
           {isSuperAdmin && <PayoutWalletSwitch />}
-          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-            <Stat label="Current balance" value={<span className={w.balance < 0 ? 'text-red' : 'text-gold'}>{naira(w.balance)}</span>} />
-            <Stat label="Ready to send" value={naira(w.readyToSend)} />
-            {w.payoutProvider === 'nuvion' && <Stat label="Nuvion wallet" value={w.providerBalance == null ? 'Unavailable' : naira(w.providerBalance)} />}
-            <Stat label="Clearing" value={naira(w.clearing + w.awaitingWallet)} />
-            <Stat label="Inflows (24h)" value={<>{naira(w.inflows24h.amount)} <span className="text-xs font-normal text-text-dim">· {w.inflows24h.count}</span></>} />
-          </div>
-          <div className="rounded-xl border border-border bg-surface2 p-4 text-sm">
-            <p className="mb-2 text-[10px] font-bold uppercase tracking-[0.1em] text-text-muted">How the balance is worked out</p>
-            <dl className="space-y-1 tabular-nums">
-              <Line label="Confirmed credits (top-ups)" value={naira(w.confirmedCredits)} />
-              <Line label="− Completed debits (paid out)" value={naira(w.completedDebits)} />
-              <Line label="− In-flight debits (sending now)" value={naira(w.inFlightDebits)} />
-              <div className="border-t border-border pt-1">
-                <Line label="= Current balance" value={naira(w.balance)} strong />
+          {onNuvion ? (
+            <>
+              <div className="grid grid-cols-2 gap-3">
+                <Stat label="Ready to send" value={w.providerBalance == null ? 'Unavailable' : naira(w.readyToSend)} />
+                <Stat label="Nuvion wallet" value={w.providerBalance == null ? 'Unavailable' : naira(w.providerBalance)} />
               </div>
-            </dl>
-            <p className="mt-2 text-xs text-text-dim">
-              Clearing money ({naira(w.clearing + w.awaitingWallet)}) is on record but not yet confirmed or not yet in the payout wallet, so it can't be sent
-              yet.
-              {w.health.needed > 0 && ` Open batches need ${naira(w.health.needed)} in total.`}
-            </p>
-          </div>
+              {w.balance !== 0 && (
+                <p className="text-xs text-text-dim">
+                  {naira(w.balance)} is also held for this company in Monnify. Nuvion payments don't use it.
+                </p>
+              )}
+            </>
+          ) : (
+            <>
+              <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+                <Stat label="Current balance" value={<span className={w.balance < 0 ? 'text-red' : 'text-gold'}>{naira(w.balance)}</span>} />
+                <Stat label="Ready to send" value={naira(w.readyToSend)} />
+                <Stat label="Clearing" value={naira(w.clearing + w.awaitingWallet)} />
+                <Stat label="Inflows (24h)" value={<>{naira(w.inflows24h.amount)} <span className="text-xs font-normal text-text-dim">· {w.inflows24h.count}</span></>} />
+              </div>
+              <div className="rounded-xl border border-border bg-surface2 p-4 text-sm">
+                <p className="mb-2 text-[10px] font-bold uppercase tracking-[0.1em] text-text-muted">How the balance is worked out</p>
+                <dl className="space-y-1 tabular-nums">
+                  <Line label="Confirmed credits (top-ups)" value={naira(w.confirmedCredits)} />
+                  <Line label="− Completed debits (paid out)" value={naira(w.completedDebits)} />
+                  <Line label="− In-flight debits (sending now)" value={naira(w.inFlightDebits)} />
+                  <div className="border-t border-border pt-1">
+                    <Line label="= Current balance" value={naira(w.balance)} strong />
+                  </div>
+                </dl>
+                <p className="mt-2 text-xs text-text-dim">
+                  Clearing money ({naira(w.clearing + w.awaitingWallet)}) is on record but not yet confirmed or not yet in the payout wallet, so it can't be sent
+                  yet.
+                  {w.health.needed > 0 && ` Open batches need ${naira(w.health.needed)} in total.`}
+                </p>
+              </div>
+            </>
+          )}
         </div>
       )}
     </SectionCard>

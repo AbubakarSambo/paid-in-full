@@ -35,25 +35,40 @@ describe('getDisplayBalance (ready to send)', () => {
 });
 
 describe('getDisplayBalance on Nuvion', () => {
-  it('is capped by the Nuvion wallet and only sets aside Nuvion money in flight', async () => {
+  it('is the Nuvion wallet alone, setting aside only Nuvion money in flight', async () => {
     const aggregate = jest.fn().mockResolvedValue({ _sum: { amount: 1_000 } });
     const prisma: any = { appConfig: { findUnique: jest.fn().mockResolvedValue({ value: 'nuvion' }) }, batchItemPayout: { aggregate } };
     const monnify: any = { getWalletBalance: jest.fn() };
     const nuvion: any = { getWalletBalance: jest.fn().mockResolvedValue({ available: 4_900, reason: null }) };
     const svc = new WalletService(prisma, {} as any, monnify, {} as any, nuvion);
     (svc as any).computeBalance = jest.fn().mockResolvedValue({ balance: 16_464, readyToSend: 16_464 });
-    expect(await svc.getDisplayBalance('w')).toMatchObject({ payoutProvider: 'nuvion', providerBalance: 4_900, readyToSend: 3_900, awaitingWallet: 12_564 });
+    expect(await svc.getDisplayBalance('w')).toMatchObject({ payoutProvider: 'nuvion', providerBalance: 4_900, readyToSend: 3_900, awaitingWallet: 0, clearing: 0 });
     expect(aggregate.mock.calls[0][0].where.provider).toBe('nuvion');
     expect(monnify.getWalletBalance).not.toHaveBeenCalled();
+  });
+
+  it('can exceed the in-app balance, and an unreadable wallet sends nothing', async () => {
+    const run = (available: number | null) => {
+      const prisma: any = {
+        appConfig: { findUnique: jest.fn().mockResolvedValue({ value: 'nuvion' }) },
+        batchItemPayout: { aggregate: jest.fn().mockResolvedValue({ _sum: { amount: 0 } }) },
+      };
+      const nuvion: any = { getWalletBalance: jest.fn().mockResolvedValue({ available, reason: null }) };
+      const svc = new WalletService(prisma, {} as any, {} as any, {} as any, nuvion);
+      (svc as any).computeBalance = jest.fn().mockResolvedValue({ balance: 100, readyToSend: 100 });
+      return svc.getDisplayBalance('w');
+    };
+    await expect(run(500_000)).resolves.toMatchObject({ readyToSend: 500_000, balance: 100 });
+    await expect(run(null)).resolves.toMatchObject({ readyToSend: 0, providerBalance: null });
   });
 });
 
 describe('setPayoutProvider', () => {
-  function build(open: number, configured = true) {
+  function build(open: number, configured = true, others: any[] = []) {
     const upsert = jest.fn();
     const tx: any = {
       $queryRaw: jest.fn(),
-      appConfig: { findUnique: jest.fn().mockResolvedValue(null), upsert },
+      appConfig: { findUnique: jest.fn().mockResolvedValue(null), findMany: jest.fn().mockResolvedValue(others), upsert },
       batchItemPayout: { count: jest.fn().mockResolvedValue(open) },
     };
     const prisma: any = { $transaction: (fn: any) => fn(tx) };
@@ -71,6 +86,12 @@ describe('setPayoutProvider', () => {
   it('refuses while a payment is awaiting confirmation', async () => {
     const { svc, upsert } = build(2);
     await expect(svc.setPayoutProvider('w', { id: 'u' } as any, 'nuvion')).rejects.toThrow('awaiting confirmation');
+    expect(upsert).not.toHaveBeenCalled();
+  });
+
+  it('refuses a second company on Nuvion', async () => {
+    const { svc, upsert } = build(0, true, [{ value: 'nuvion', workspace: { name: 'DF Studios' } }]);
+    await expect(svc.setPayoutProvider('w', { id: 'u' } as any, 'nuvion')).rejects.toThrow('DF Studios');
     expect(upsert).not.toHaveBeenCalled();
   });
 

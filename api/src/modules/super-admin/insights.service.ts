@@ -155,7 +155,7 @@ export class InsightsService {
         (SELECT COUNT(*) FROM workspace_members m WHERE m.workspace_id = w.id AND m.is_active) AS members,
         COALESCE(p.pay_amount, 0) AS pay_amount, COALESCE(p.pay_count, 0) AS pay_count, COALESCE(p.fail_count, 0) AS fail_count, COALESCE(p.all_count, 0) AS all_count,
         COALESCE(t.amount, 0) AS topup_amount,
-        COALESCE((SELECT SUM(amount) FROM wallet_ledger_entries l WHERE l.workspace_id = w.id AND l.status = 'COMPLETED'), 0) AS balance,
+        COALESCE((SELECT SUM(amount) FROM wallet_ledger_entries l WHERE l.workspace_id = w.id AND l.status = 'COMPLETED' AND l.provider = 'monnify'), 0) AS balance,
         (SELECT MAX(created_at) FROM audit_log a WHERE a.workspace_id = w.id) AS last_activity,
         COALESCE(au.users, 0) AS active_users
       FROM workspaces w
@@ -245,7 +245,7 @@ export class InsightsService {
         select: { id: true, reference: true, amount: true, status: true, failureReason: true, destinationAccountName: true, updatedAt: true, workspace: { select: { name: true } } },
       }),
       this.prisma.$queryRaw<Array<{ total: Prisma.Decimal; pending: bigint }>>`
-        SELECT COALESCE(SUM(amount) FILTER (WHERE status = 'COMPLETED'), 0) AS total, COUNT(*) FILTER (WHERE status = 'PENDING') AS pending FROM wallet_ledger_entries`,
+        SELECT COALESCE(SUM(amount) FILTER (WHERE status = 'COMPLETED' AND provider = 'monnify'), 0) AS total, COUNT(*) FILTER (WHERE status = 'PENDING') AS pending FROM wallet_ledger_entries`,
       this.prisma.$queryRaw<Array<{ id: string; name: string; last: Date | null }>>`
         SELECT w.id, w.name, (SELECT MAX(created_at) FROM audit_log a WHERE a.workspace_id = w.id) AS last
         FROM workspaces w WHERE w.status = 'ACTIVE'
@@ -255,7 +255,7 @@ export class InsightsService {
       this.prisma.walletTopup.count({ where: { status: { in: ['PENDING', 'PROCESSING'] }, createdAt: { lt: stuckBefore } } }),
       this.prisma.$queryRaw<Array<{ negative: bigint }>>`
         SELECT COUNT(*) AS negative FROM (
-          SELECT workspace_id FROM wallet_ledger_entries WHERE status = 'COMPLETED' GROUP BY workspace_id HAVING SUM(amount) < -0.5
+          SELECT workspace_id FROM wallet_ledger_entries WHERE status = 'COMPLETED' AND provider = 'monnify' GROUP BY workspace_id HAVING SUM(amount) < -0.5
         ) x`,
     ]);
     return {

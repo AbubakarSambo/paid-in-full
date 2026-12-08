@@ -3,9 +3,10 @@
 export type PayoutProvider = 'monnify' | 'nuvion'
 
 export interface PayoutWallets {
+  company: string
   active: PayoutProvider
   monnify: { available: number | null; reason: string | null }
-  nuvion: { available: number | null; reason: string | null; configured: boolean }
+  nuvion: { available: number | null; reason: string | null; configured: boolean; usedBy: string[] }
 }
 
 export interface WalletBalance {
@@ -48,6 +49,7 @@ export type LedgerStatus = 'PENDING' | 'COMPLETED' | 'FAILED' | 'REVERSED'
 
 export interface WalletLedgerRow {
   id: string
+  provider?: PayoutProvider
   type: LedgerType
   direction: LedgerDirection
   status: LedgerStatus

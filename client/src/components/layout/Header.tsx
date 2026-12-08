@@ -221,7 +221,8 @@ function WalletPill() {
   const navigate = useNavigate()
   const { data: wallet, isLoading } = useWalletSummary()
   const { data: sheets } = useSheetsStatus()
-  const ready = wallet ? num(wallet.readyToSend ?? wallet.balance) : null
+  const unknown = wallet?.payoutProvider === 'nuvion' && wallet.providerBalance == null
+  const ready = wallet && !unknown ? num(wallet.readyToSend ?? wallet.balance) : null
   const syncLabel = sheets?.status ?? 'Not synced'
 
   return (
@@ -372,7 +373,7 @@ function TopUpDialog({ open, onClose }: { open: boolean; onClose: () => void }) 
           </div>
           {wallet?.payoutProvider === 'nuvion' && (
             <p className="rounded-xl border border-orange/40 bg-orange/10 px-3 py-2.5 text-sm text-orange">
-              Payments currently go out from your Nuvion wallet. Money sent to this account is added to your balance here, but does not reach Nuvion.
+              Payments currently go out from your Nuvion wallet. Money sent to this account is held in Monnify: it does not reach Nuvion or add to what you can pay now.
             </p>
           )}
           <p className="text-xs text-text-dim">Transfers usually land within a few minutes. If one is missing, use “Reconcile top-ups” in the ⋮ menu.</p>
