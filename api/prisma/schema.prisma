@@ -1076,6 +1076,9 @@ model WalletLedgerEntry {
   sourceKey String? @unique @map("source_key")
   metadata  Json?
 
+  /// Payout wallet the money moved in. Balances count "monnify" entries only.
+  provider String @default("monnify")
+
   @@index([workspaceId, createdAt])
   @@index([workspaceId, reference])
   @@map("wallet_ledger_entries")
