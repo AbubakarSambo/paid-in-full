@@ -48,6 +48,13 @@ interface Recipient {
   paymentDetailId: string;
 }
 
+/**
+ * Vendors' addresses are not collected, so a Lagos placeholder is sent. Live NGN transfers are
+ * refused without a state and postal code, although the docs call them optional. The docs name the
+ * field `state_or_province`; the refusal names `state`, so both are sent.
+ */
+const PLACEHOLDER_ADDRESS = { line1: 'Not provided', city: 'Lagos', state: 'Lagos', state_or_province: 'Lagos', postal_code: '100001', country: 'NG' };
+
 const MOCK_TRANSFERS = new Map<string, TransferStatusResult['status']>();
 type Json = Record<string, any>;
 
@@ -71,7 +78,7 @@ export class NuvionService {
     return this.mockMode || !!this.config.get<string>('nuvion.apiKey');
   }
 
-  private async request(method: 'GET' | 'POST', path: string, body?: unknown): Promise<Json> {
+  private async request(method: 'GET' | 'POST' | 'PATCH', path: string, body?: unknown): Promise<Json> {
     const apiKey = this.config.get<string>('nuvion.apiKey');
     if (!apiKey) throw new NuvionNotSentError('Nuvion is not set up on the server (missing API key)');
     const operation = `${method} ${path.split('?')[0]}`;
@@ -149,7 +156,10 @@ export class NuvionService {
   private async findOrCreateRecipient(bank: NuvionBank, params: NuvionTransferParams): Promise<Recipient> {
     const where = { bankCode_accountNumber: { bankCode: bank.code, accountNumber: params.destinationAccountNumber } };
     const saved = await this.prisma.nuvionRecipient.findUnique({ where });
-    if (saved) return { counterpartyId: saved.counterpartyId, paymentDetailId: saved.paymentDetailId };
+    if (saved) {
+      await this.completeAddress(saved.counterpartyId);
+      return { counterpartyId: saved.counterpartyId, paymentDetailId: saved.paymentDetailId };
+    }
 
     const name = params.destinationAccountName.trim().slice(0, 100) || 'Vendor';
     const counterparty = await this.request('POST', '/counterparties', {
@@ -158,7 +168,7 @@ export class NuvionService {
         legal_name: name,
         relationship: 'vendor',
         email: 'payouts@paidinfull.app',
-        registered_address: { line1: 'Not provided', city: 'Lagos', country: 'NG' },
+        registered_address: PLACEHOLDER_ADDRESS,
       },
     });
     const counterpartyId = counterparty.data?.id as string | undefined;
@@ -182,6 +192,15 @@ export class NuvionService {
       update: data,
     });
     return { counterpartyId, paymentDetailId };
+  }
+
+  /** Recipients saved before the address was complete are filled in; the transfer reports any problem left. */
+  private async completeAddress(counterpartyId: string) {
+    try {
+      await this.request('PATCH', `/counterparties/${encodeURIComponent(counterpartyId)}`, { profile: { registered_address: PLACEHOLDER_ADDRESS } });
+    } catch (error) {
+      this.logger.warn(`Could not update the address of Nuvion counterparty ${counterpartyId}: ${(error as Error).message}`);
+    }
   }
 
   // ─── Transfers ──────────────────────────────────────────────────────────

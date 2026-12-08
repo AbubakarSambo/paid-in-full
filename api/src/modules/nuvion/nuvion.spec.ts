@@ -91,6 +91,25 @@ describe('Nuvion transfers', () => {
       },
     });
     expect(prisma.nuvionRecipient.upsert).toHaveBeenCalled();
+    expect(calls.find((c) => c.key === 'POST /counterparties')?.body.profile.registered_address).toMatchObject({
+      state: 'Lagos', state_or_province: 'Lagos', postal_code: '100001',
+    });
+  });
+
+  it('fills in the address of a saved recipient before paying it', async () => {
+    const { svc, calls } = build({ 'PATCH /counterparties/cp9': () => reply(200, { data: {} }) }, { counterpartyId: 'cp9', paymentDetailId: 'pd9' });
+    await svc.initiateSingleTransfer(params);
+    const keys = calls.map((c) => c.key);
+    expect(keys.indexOf('PATCH /counterparties/cp9')).toBeLessThan(keys.indexOf('POST /transfers'));
+    expect(calls.find((c) => c.key.startsWith('PATCH'))?.body.profile.registered_address.postal_code).toBe('100001');
+    expect(keys).not.toContain('POST /counterparties');
+  });
+
+  it('still attempts the transfer if that update is refused', async () => {
+    const { svc, calls } = build({ 'PATCH /counterparties/cp9': () => reply(422, { message: 'no' }) }, { counterpartyId: 'cp9', paymentDetailId: 'pd9' });
+    (svc as any).logger = { warn: jest.fn() };
+    await expect(svc.initiateSingleTransfer(params)).resolves.toMatchObject({ status: 'PENDING' });
+    expect(calls.at(-1)?.key).toBe('POST /transfers');
   });
 
   it('creates one recipient for two payments to the same account at once', async () => {
