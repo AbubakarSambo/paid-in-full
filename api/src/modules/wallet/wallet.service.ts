@@ -169,7 +169,7 @@ export class WalletService {
       const users = await otherNuvionCompanies(this.prisma, workspaceId, sharedAccountId);
       if (users.length) throw new BadRequestException(nuvionTakenMessage(users));
     }
-    await this.assertNoOpenNuvionPayments(this.prisma, workspaceId);
+    await this.assertKeyChangeSafe(this.prisma, workspaceId, accountId, sharedAccountId);
 
     let webhook: { id: string; secret: string } | null = null;
     let warning: string | null = null;
@@ -192,7 +192,7 @@ export class WalletService {
     };
     await this.prisma.$transaction(async (tx) => {
       await lockWallet(tx, workspaceId);
-      await this.assertNoOpenNuvionPayments(tx, workspaceId);
+      await this.assertKeyChangeSafe(tx, workspaceId, accountId, sharedAccountId);
       await tx.nuvionConnection.upsert({ where: { workspaceId }, create: { workspaceId, ...data }, update: data });
       await tx.nuvionRecipient.deleteMany({ where: { owner: workspaceId } });
       await this.audit.recordTx(tx, workspaceId, actor, AUDIT_ACTIONS.CONFIG_UPDATED, 'nuvion_api_key', { accountId, updates: !!webhook });
@@ -215,6 +215,12 @@ export class WalletService {
     this.nuvion.forget(workspaceId);
     this.liveDisplay.delete(`nuvion:${workspaceId}`);
     return this.getPayoutWallets(workspaceId);
+  }
+
+  /** A key for the account already in use can still see its unconfirmed transfers; any other cannot. */
+  private async assertKeyChangeSafe(db: Db, workspaceId: string, accountId: string, sharedAccountId: string | null) {
+    const own = await db.nuvionConnection.findUnique({ where: { workspaceId }, select: { accountId: true } });
+    if ((own?.accountId ?? sharedAccountId) !== accountId) await this.assertNoOpenNuvionPayments(db, workspaceId);
   }
 
   /** Under another key an unconfirmed transfer would look like it never existed, and could be paid twice. */
