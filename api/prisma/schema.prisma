@@ -215,6 +215,7 @@ enum PushPlatform {
 // ─── Workspace / Auth ───────────────────────────────────────────────────────
 
 model Workspace {
+  nuvionConnection NuvionConnection?
   id       String  @id @default(uuid())
   name     String
   slug     String  @unique
@@ -1969,7 +1970,24 @@ model NuvionRecipient {
   paymentDetailId   String   @map("payment_detail_id")
   accountHolderName String   @map("account_holder_name")
   createdAt         DateTime @default(now()) @map("created_at")
+  // Recipient ids belong to one Nuvion account: the company with its own key, or "" for the server key.
+  owner             String   @default("")
 
-  @@unique([bankCode, accountNumber])
+  @@unique([owner, bankCode, accountNumber])
   @@map("nuvion_recipients")
+}
+
+// A company's own Nuvion API key and webhook secret, both encrypted.
+model NuvionConnection {
+  workspaceId      String   @id @map("workspace_id")
+  apiKeyEnc        String   @map("api_key_enc")
+  accountId        String   @unique @map("account_id")
+  webhookId        String?  @map("webhook_id")
+  webhookSecretEnc String?  @map("webhook_secret_enc")
+  updatedById      String?  @map("updated_by_id")
+  updatedAt        DateTime @updatedAt @map("updated_at")
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@map("nuvion_connections")
 }
