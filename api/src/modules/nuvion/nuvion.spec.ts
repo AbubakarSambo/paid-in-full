@@ -144,6 +144,14 @@ describe('Nuvion transfers', () => {
   });
 });
 
+describe('Nuvion webhook registration', () => {
+  it('states every outflow event and returns the secret', async () => {
+    const { svc, calls } = build({ 'POST /entity-webhooks': () => reply(201, { data: { id: 'h1', secret: 'nv_wsk_x' } }) });
+    await expect(svc.registerWebhook('k', 'https://api.test/hook')).resolves.toEqual({ id: 'h1', secret: 'nv_wsk_x' });
+    expect(calls[0].body.enabled_events.outflows).toEqual({ created: false, completed: true, failed: true, cancelled: true, refunded: true });
+  });
+});
+
 describe('Nuvion status check', () => {
   const lookup = (body: unknown, status = 200) => build({ 'GET /transfers': () => reply(status, body) }).svc.getTransferStatus('w1', 'PIFABC');
 
