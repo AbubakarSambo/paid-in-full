@@ -51,6 +51,7 @@ export function DisburseModal({ batchId, batchRef, onClose, resumeClientRequestI
   const [phase, setPhase] = useState<Phase>(resumeClientRequestId ? 'recovering' : 'select')
   const { data: walletSummary } = useWalletSummary()
   const mockRail = walletSummary?.mockMode === true
+  const rail = walletSummary?.payoutProvider === 'nuvion' ? 'Nuvion' : 'Monnify'
   const email = useAuthStore((s) => s.user?.email)
 
   const detailQ = useQuery({ queryKey: batchKeys.detail(batchId), queryFn: () => batchesApi.get(batchId), enabled: !resumeClientRequestId })
@@ -171,7 +172,7 @@ export function DisburseModal({ batchId, batchRef, onClose, resumeClientRequestI
       if (isOutcomeUnknown(err)) {
         // The request may have gone through. Never resubmit: ask the ledger what happened.
         firstNotFoundAt.current = null
-        setRecoveryNote('The connection dropped before Monnify answered. Checking the payout ledger for the true outcome…')
+        setRecoveryNote(`The connection dropped before ${rail} answered. Checking the payout ledger for the true outcome…`)
         setPhase('recovering')
         return
       }
@@ -356,12 +357,12 @@ export function DisburseModal({ batchId, batchRef, onClose, resumeClientRequestI
         mockRail ? (
           <div className="mb-4 flex items-start gap-2 rounded-xl border border-border bg-surface2 px-3 py-2.5 text-sm text-text-dim">
             <Info size={16} className="mt-0.5 shrink-0" />
-            <span className="font-semibold">Test mode: Monnify is mocked, so no real money will move.</span>
+            <span className="font-semibold">Test mode: payments are mocked, so no real money will move.</span>
           </div>
         ) : (
           <div className="mb-4 flex items-start gap-2 rounded-xl border border-orange/40 bg-orange/10 px-3 py-2.5 text-sm text-orange">
             <AlertTriangle size={16} className="mt-0.5 shrink-0" />
-            <span className="font-semibold">This will move real money via Monnify.</span>
+            <span className="font-semibold">This will move real money via {rail}.</span>
           </div>
         )
       )}
@@ -498,7 +499,7 @@ export function DisburseModal({ batchId, batchRef, onClose, resumeClientRequestI
         </div>
       )}
 
-      {phase === 'result' && result && <ResultView result={result} awaitingPollStopped={awaitingPollStopped} />}
+      {phase === 'result' && result && <ResultView rail={rail} result={result} awaitingPollStopped={awaitingPollStopped} />}
       {phase === 'result' && !result && submitError && (
         <div className="rounded-xl border border-border bg-secondary px-3 py-3 text-sm">{submitError}</div>
       )}
@@ -698,7 +699,7 @@ const RESULT_STYLE: Record<LineResultLabel, { cls: string; icon: typeof CheckCir
   AWAITING_CONFIRMATION: { cls: 'text-purple', icon: Clock },
 }
 
-function ResultView({ result, awaitingPollStopped }: { result: DisburseResult; awaitingPollStopped: boolean }) {
+function ResultView({ result, awaitingPollStopped, rail }: { result: DisburseResult; awaitingPollStopped: boolean; rail: string }) {
   const s = result.summary
   return (
     <div className="space-y-4">
@@ -716,8 +717,8 @@ function ResultView({ result, awaitingPollStopped }: { result: DisburseResult; a
           <Clock size={16} className="mt-0.5 shrink-0" />
           <span>
             {awaitingPollStopped
-              ? 'Some transfers are still awaiting confirmation from Monnify. Those lines stay locked so they cannot be paid twice — use Check status later.'
-              : 'Waiting for Monnify to confirm some transfers…'}
+              ? `Some transfers are still awaiting confirmation from ${rail}. Those lines stay locked so they cannot be paid twice — use Check status later.`
+              : `Waiting for ${rail} to confirm some transfers…`}
           </span>
         </div>
       )}

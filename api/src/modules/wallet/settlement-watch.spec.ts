@@ -25,7 +25,7 @@ describe('checkSettlements (watch only)', () => {
       },
     };
     const monnify: any = { mockMode: mock, getSettlementDetail: jest.fn(detail) };
-    const svc = new WalletService(prisma, {} as any, monnify, {} as any);
+    const svc = new WalletService(prisma, {} as any, monnify, {} as any, {} as any);
     (svc as any).logger = { log: jest.fn(), warn: jest.fn() };
     return { svc, updates, prisma, monnify };
   }

@@ -9,11 +9,12 @@ import { walletApi, walletKeys } from '@/lib/api/wallet'
 import { naira } from '@/components/batches/shared'
 import { HealthBadge } from '@/components/wallet/WalletBits'
 import { SectionCard, Stat } from '../SectionCard'
+import PayoutWalletSwitch from './PayoutWalletSwitch'
 
 /** §5.10 #15 Wallet Health. */
 export default function WalletHealth() {
   const qc = useQueryClient()
-  const { canPay } = usePermissions()
+  const { canPay, isSuperAdmin } = usePermissions()
   const q = useQuery({ queryKey: walletKeys.summary, queryFn: walletApi.summary })
   const [busy, setBusy] = useState(false)
   const w = q.data
@@ -51,9 +52,11 @@ export default function WalletHealth() {
             <HealthBadge status={w.health.status} label={w.health.label} />
             <span className="text-sm text-text-dim">{w.health.message}</span>
           </div>
+          {isSuperAdmin && <PayoutWalletSwitch />}
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
             <Stat label="Current balance" value={<span className={w.balance < 0 ? 'text-red' : 'text-gold'}>{naira(w.balance)}</span>} />
             <Stat label="Ready to send" value={naira(w.readyToSend)} />
+            {w.payoutProvider === 'nuvion' && <Stat label="Nuvion wallet" value={w.providerBalance == null ? 'Unavailable' : naira(w.providerBalance)} />}
             <Stat label="Clearing" value={naira(w.clearing + w.awaitingWallet)} />
             <Stat label="Inflows (24h)" value={<>{naira(w.inflows24h.amount)} <span className="text-xs font-normal text-text-dim">· {w.inflows24h.count}</span></>} />
           </div>

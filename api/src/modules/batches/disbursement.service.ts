@@ -8,6 +8,8 @@ import { AuditLogService } from '../platform/audit-log.service';
 import { AUDIT_ACTIONS, CurrentUserData, runIdempotent } from '../../common';
 import { MonnifyService, classifyTransferError } from '../monnify/monnify.service';
 import { WalletService, lockWallet } from '../wallet/wallet.service';
+import { NuvionService, classifyNuvionError } from '../nuvion/nuvion.service';
+import { PayoutProvider, payoutProviderOf, providerLabel } from '../nuvion/payout-provider';
 import { PayoutLedgerService } from '../wallet/payout-ledger.service';
 import {
   NOT_FOUND_GRACE_MS,
@@ -48,6 +50,7 @@ interface PlannedTransfer {
   destinationAccountNumber: string;
   destinationBankCode: string;
   destinationAccountName: string;
+  destinationBankName?: string;
   narration: string;
   itemIds: string[];
 }
@@ -56,6 +59,8 @@ export interface DisbursePlan {
   batchId: string;
   batchRef: string;
   clientRequestId: string;
+  /** Absent on requests recorded before there was a second rail: those are Monnify. */
+  provider?: PayoutProvider;
   total: number;
   itemIds: string[];
   transfers: PlannedTransfer[];
@@ -121,9 +126,13 @@ class ShortfallError extends BadRequestException {
   }
 }
 
-const walletShortMessage = (total: number, sendable: number) =>
-  `The payout wallet can cover ${formatNaira(sendable)} right now, but this payment needs ${formatNaira(total)} plus transfer charges. ` +
-  'Recent top-ups can take a while to clear. Try again later or pay fewer lines.';
+const walletShortMessage = (total: number, sendable: number, provider: PayoutProvider) =>
+  `The ${provider === 'nuvion' ? 'Nuvion' : 'payout'} wallet can cover ${formatNaira(sendable)} right now, but this payment needs ${formatNaira(total)} plus transfer charges. ` +
+  (provider === 'nuvion'
+    ? 'Add money to the Nuvion account or pay fewer lines.'
+    : 'Recent top-ups can take a while to clear. Try again later or pay fewer lines.');
+
+const NUVION_NOT_SET_UP = 'Nuvion is not set up on the server yet, so this company cannot pay. Nothing was sent.';
 
 /**
  * Spec §5.3 "Disburse to Vendors" + §8 money movement.
@@ -134,7 +143,7 @@ const walletShortMessage = (total: number, sendable: number) =>
  * Phase B: send the transfers in chunks. Each transfer is first *claimed* (PENDING → PROCESSING
  * conditional update) so two workers can never send the same leg.
  * Recovery: a retry with the same clientRequestId replays the stored plan; legs already claimed
- * are never re-sent, unclaimed legs are status-checked with Monnify before sending. The final
+ * are never re-sent, unclaimed legs are status-checked with their provider before sending. The final
  * answer is always read back from the BatchItemPayout ledger.
  */
 @Injectable()
@@ -151,6 +160,7 @@ export class DisbursementService {
     private readonly security: SecurityService,
     private readonly notifications: NotificationsService,
     private readonly sheets: SheetsService,
+    private readonly nuvion: NuvionService,
   ) {}
 
   // ─── Preview ──────────────────────────────────────────────────────────────
@@ -161,16 +171,18 @@ export class DisbursementService {
       include: { items: { include: { payouts: true } } },
     });
     if (!batch) throw new NotFoundException('Batch not found');
+    const provider = await payoutProviderOf(this.prisma, workspaceId);
     const [whtAccount, balance, live] = await Promise.all([
       getWhtAccount(this.prisma, workspaceId),
       this.wallet.getBalance(workspaceId),
-      this.monnify.getWalletBalance(),
+      this.wallet.payoutWalletBalance(provider),
     ]);
-    const evaluation = this.evaluate(batch.items, dto, whtAccount, false);
+    const evaluation = this.evaluate(batch.items, dto, whtAccount, false, provider);
+    if (provider === 'nuvion' && !this.nuvion.configured) evaluation.errors.push(NUVION_NOT_SET_UP);
     const cover =
       live.available === null
         ? null
-        : payoutWalletCover(evaluation.total, evaluation.transferCount, live.available, await this.wallet.reservedInFlight());
+        : payoutWalletCover(evaluation.total, evaluation.transferCount, live.available, await this.wallet.reservedInFlight(this.prisma, provider));
     const readyToSend = cover ? Math.min(balance.readyToSend, cover.sendable) : balance.readyToSend;
     const ledgerShort = evaluation.total > balance.readyToSend;
     const walletShort = !ledgerShort && !!cover && !cover.covered;
@@ -178,6 +190,7 @@ export class DisbursementService {
     return {
       batchId,
       batchRef: batch.batchRef,
+      provider,
       lines: evaluation.lines,
       total: evaluation.total,
       whtTotal: evaluation.whtTotal,
@@ -188,7 +201,7 @@ export class DisbursementService {
       shortBy,
       walletShort,
       shortMessage: walletShort
-        ? walletShortMessage(evaluation.total, readyToSend)
+        ? walletShortMessage(evaluation.total, readyToSend, provider)
         : shortBy > 0
           ? `${formatNaira(shortBy)} short — this will not go through yet`
           : null,
@@ -198,7 +211,7 @@ export class DisbursementService {
   }
 
   /** Validates the requested lines against the ledger and computes each line's legs. */
-  private evaluate(items: ItemWithPayouts[], dto: DisbursePreviewDto, whtAccount: WhtAccount | null, strict: boolean) {
+  private evaluate(items: ItemWithPayouts[], dto: DisbursePreviewDto, whtAccount: WhtAccount | null, strict: boolean, provider: PayoutProvider) {
     const byId = new Map(items.map((i) => [i.id, i]));
     const seen = new Set<string>();
     const errors: string[] = [];
@@ -231,7 +244,8 @@ export class DisbursementService {
         errors.push(`${item.vendorName}: ${safety.reason}`);
         continue;
       }
-      const wait = repeatCooldownMinutes(item.payouts);
+      // Only Monnify refuses quick repeats.
+      const wait = provider === 'monnify' ? repeatCooldownMinutes(item.payouts.filter((p) => p.provider !== 'nuvion')) : 0;
       if (wait > 0) {
         const reason = `An attempt just failed and Monnify blocks quick repeats: try again in about ${wait} minute${wait === 1 ? '' : 's'}`;
         lines.push({ itemId: item.id, vendorName: item.vendorName, outstanding, amount: 0, vendorLeg: 0, whtLeg: 0, status: 'BLOCKED', message: reason });
@@ -277,10 +291,11 @@ export class DisbursementService {
     const workspaceId = user.workspaceId;
     await this.security.assertDisbursementAuth(user, { pin: dto.pin, password: dto.password });
 
-    // Read outside the transaction: no database locks are held while waiting on Monnify.
-    const live = await this.monnify.getWalletBalance();
+    const provider = await payoutProviderOf(this.prisma, workspaceId);
+    // Read outside the transaction: no database locks are held while waiting on the provider.
+    const live = await this.wallet.payoutWalletBalance(provider);
     if (live.available === null && live.reason) {
-      // Monnify refuses a transfer it cannot fund, so an unreadable balance does not stop payouts.
+      // Both providers refuse a transfer they cannot fund, so an unreadable balance does not stop payouts.
       this.logger.warn(`Payout wallet balance unavailable, sending without the pre-check: ${live.reason}`);
     }
 
@@ -288,7 +303,7 @@ export class DisbursementService {
     let plan: DisbursePlan;
     try {
       plan = await runIdempotent(this.prisma, workspaceId, IDEMPOTENCY_ACTION, dto.clientRequestId, async (tx) => {
-        const built = await this.buildAndPersistPlan(tx, user, batchId, dto, live.available);
+        const built = await this.buildAndPersistPlan(tx, user, batchId, dto, provider, live.available);
         fresh = true;
         return built;
       });
@@ -314,10 +329,15 @@ export class DisbursementService {
     user: CurrentUserData,
     batchId: string,
     dto: DisburseBatchDto,
+    provider: PayoutProvider,
     liveBalance: number | null,
   ): Promise<DisbursePlan> {
     const workspaceId = user.workspaceId;
     await lockWallet(tx, workspaceId);
+    if ((await payoutProviderOf(tx, workspaceId)) !== provider) {
+      throw new BadRequestException('The payout wallet was just switched. Nothing was sent: review the payment and try again.');
+    }
+    if (provider === 'nuvion' && !this.nuvion.configured) throw new BadRequestException(NUVION_NOT_SET_UP);
     const locked = await tx.$queryRaw<Array<{ id: string }>>`
       SELECT id FROM batches WHERE id = ${batchId} AND workspace_id = ${workspaceId} FOR UPDATE`;
     if (!locked.length) throw new NotFoundException('Batch not found');
@@ -326,7 +346,7 @@ export class DisbursementService {
     if (batch.payoutStatus === 'CANCELLED') throw new BadRequestException('This batch is cancelled');
 
     const whtAccount = await getWhtAccount(tx, workspaceId);
-    const evaluation = this.evaluate(batch.items, dto, whtAccount, true);
+    const evaluation = this.evaluate(batch.items, dto, whtAccount, true, provider);
     if (kobo(dto.typedTotal) !== kobo(evaluation.total)) {
       throw new BadRequestException(`Typed total does not match the total to disburse (${formatNaira(evaluation.total)})`);
     }
@@ -343,14 +363,14 @@ export class DisbursementService {
     if (liveBalance !== null && evaluation.total > 0) {
       // Serialises payout planning across workspaces so two runs cannot both claim the same money.
       await tx.$queryRaw`SELECT 1 AS ok FROM pg_advisory_xact_lock(hashtext('payout-wallet'))`;
-      const cover = payoutWalletCover(evaluation.total, evaluation.transferCount, liveBalance, await this.wallet.reservedInFlight(tx));
+      const cover = payoutWalletCover(evaluation.total, evaluation.transferCount, liveBalance, await this.wallet.reservedInFlight(tx, provider));
       if (!cover.covered) {
         const sendable = Math.min(balance.readyToSend, cover.sendable);
         throw new ShortfallError(
           Math.min(cover.needed, balance.readyToSend),
           sendable,
           balance.clearing,
-          `Nothing was sent. ${walletShortMessage(evaluation.total, sendable)}`,
+          `Nothing was sent. ${walletShortMessage(evaluation.total, sendable, provider)}`,
         );
       }
     }
@@ -367,7 +387,7 @@ export class DisbursementService {
 
     // Group legs into transfers.
     type Member = { itemId: string; amount: number };
-    const groups = new Map<string, { leg: PayoutLeg; key: string; members: Member[]; dest: { no: string; code: string; name: string }; vendorName: string }>();
+    const groups = new Map<string, { leg: PayoutLeg; key: string; members: Member[]; dest: { no: string; code: string; name: string; bank?: string }; vendorName: string }>();
     for (const l of evaluation.lines.filter((x) => x.status === 'OK')) {
       const item = byId.get(l.itemId)!;
       const vendorKey = dto.aggregateByVendor ? `${item.vendorBankCode}|${item.vendorAcctNo}` : item.id;
@@ -377,7 +397,7 @@ export class DisbursementService {
           leg: 'VENDOR' as PayoutLeg,
           key: vendorKey,
           members: [],
-          dest: { no: item.vendorAcctNo!, code: item.vendorBankCode!, name: item.vendorAcctName ?? item.vendorName },
+          dest: { no: item.vendorAcctNo!, code: item.vendorBankCode!, name: item.vendorAcctName ?? item.vendorName, bank: item.vendorBank ?? undefined },
           vendorName: item.vendorName,
         };
         g.members.push({ itemId: item.id, amount: l.vendorLeg });
@@ -389,7 +409,7 @@ export class DisbursementService {
           leg: 'WHT' as PayoutLeg,
           key: vendorKey,
           members: [],
-          dest: { no: whtAccount.accountNumber, code: whtAccount.bankCode, name: whtAccount.accountName },
+          dest: { no: whtAccount.accountNumber, code: whtAccount.bankCode, name: whtAccount.accountName, bank: whtAccount.bankName },
           vendorName: item.vendorName,
         };
         g.members.push({ itemId: item.id, amount: l.whtLeg });
@@ -411,6 +431,7 @@ export class DisbursementService {
         destinationAccountNumber: g.dest.no,
         destinationBankCode: g.dest.code,
         destinationAccountName: g.dest.name,
+        destinationBankName: g.dest.bank,
         narration,
         itemIds: g.members.map((m) => m.itemId),
       });
@@ -424,6 +445,7 @@ export class DisbursementService {
           leg: g.leg,
           amount: m.amount,
           status: 'PENDING',
+          provider,
           reference,
           transferReference,
           clientRequestId: dto.clientRequestId,
@@ -470,12 +492,14 @@ export class DisbursementService {
       skipped: skipped.length,
       transfers: transfers.length,
       aggregateByVendor: !!dto.aggregateByVendor,
+      provider,
     }, { type: 'batch', id: batchId });
 
     return {
       batchId,
       batchRef: batch.batchRef,
       clientRequestId: dto.clientRequestId,
+      provider,
       total: evaluation.total,
       itemIds: evaluation.lines.filter((l) => l.status !== 'BLOCKED').map((l) => l.itemId),
       transfers,
@@ -487,11 +511,40 @@ export class DisbursementService {
   private async sendTransfers(plan: DisbursePlan, recovery: boolean) {
     for (let i = 0; i < plan.transfers.length; i += CHUNK_SIZE) {
       const chunk = plan.transfers.slice(i, i + CHUNK_SIZE);
-      await Promise.all(chunk.map((t) => this.sendOne(t, recovery).catch((e) => this.logger.error(`Transfer ${t.transferReference}: ${(e as Error).message}`))));
+      await Promise.all(chunk.map((t) => this.sendOne(t, plan.provider ?? 'monnify', recovery).catch((e) => this.logger.error(`Transfer ${t.transferReference}: ${(e as Error).message}`))));
     }
   }
 
-  private async sendOne(t: PlannedTransfer, recovery: boolean) {
+  private transferStatus(provider: string, reference: string) {
+    return provider === 'nuvion' ? this.nuvion.getTransferStatus(reference) : this.monnify.getTransferStatus(reference);
+  }
+
+  private submitTransfer(provider: PayoutProvider, t: PlannedTransfer) {
+    const params = {
+      amount: t.amount,
+      reference: t.transferReference,
+      narration: t.narration,
+      destinationAccountNumber: t.destinationAccountNumber,
+      destinationBankCode: t.destinationBankCode,
+      destinationAccountName: t.destinationAccountName,
+    };
+    if (provider === 'monnify') return this.monnify.initiateSingleTransfer(params);
+    return this.nuvion.initiateSingleTransfer({
+      ...params,
+      destinationBankName: t.destinationBankName,
+      // Setting up a Nuvion recipient takes several calls. Re-claim the leg right before the money
+      // is submitted, so recovery cannot have written it off in the meantime and restarts its wait.
+      beforeSubmit: async () =>
+        (
+          await this.prisma.batchItemPayout.updateMany({
+            where: { transferReference: t.transferReference, status: 'PROCESSING' },
+            data: { updatedAt: new Date() },
+          })
+        ).count > 0,
+    });
+  }
+
+  private async sendOne(t: PlannedTransfer, provider: PayoutProvider, recovery: boolean) {
     const claim = await this.prisma.batchItemPayout.updateMany({
       where: { transferReference: t.transferReference, status: 'PENDING' },
       data: { status: 'PROCESSING' },
@@ -500,7 +553,7 @@ export class DisbursementService {
 
     if (recovery) {
       try {
-        const st = await this.monnify.getTransferStatus(t.transferReference);
+        const st = await this.transferStatus(provider, t.transferReference);
         if (st.status !== 'NOT_FOUND') {
           if (st.status !== 'PENDING') {
             await this.ledger.applyTransferOutcome(t.transferReference, st.status, { message: st.message, source: 'recovery' });
@@ -514,23 +567,16 @@ export class DisbursementService {
     }
 
     try {
-      const res = await this.monnify.initiateSingleTransfer({
-        amount: t.amount,
-        reference: t.transferReference,
-        narration: t.narration,
-        destinationAccountNumber: t.destinationAccountNumber,
-        destinationBankCode: t.destinationBankCode,
-        destinationAccountName: t.destinationAccountName,
-      });
+      const res = await this.submitTransfer(provider, t);
       await this.prisma.batchItemPayout.updateMany({
         where: { transferReference: t.transferReference },
         data: { providerResponse: JSON.parse(JSON.stringify(res.raw ?? { status: res.status })) as Prisma.InputJsonValue },
       });
-      if (res.status === 'SUCCESS' || res.status === 'FAILED') {
+      if (res.status !== 'PENDING') {
         await this.ledger.applyTransferOutcome(t.transferReference, res.status, { message: res.message, source: 'initiate' });
       }
     } catch (error) {
-      const kind = classifyTransferError(error);
+      const kind = provider === 'nuvion' ? classifyNuvionError(error) : classifyTransferError(error);
       const message = (error as Error).message;
       if (kind === 'NOT_SENT') {
         await this.ledger.applyTransferOutcome(t.transferReference, 'FAILED', { message, source: 'initiate' });
@@ -538,10 +584,10 @@ export class DisbursementService {
         // Held in flight until a status check confirms Monnify has no such transfer.
         await this.noteOnLegs(t.transferReference, REPEAT_BLOCKED_NOTE);
       } else if (kind === 'DUPLICATE') {
-        await this.noteOnLegs(t.transferReference, 'Already submitted to Monnify — awaiting confirmation');
+        await this.noteOnLegs(t.transferReference, `Already submitted to ${providerLabel(provider)} — awaiting confirmation`);
       } else {
         // Outcome unknown: keep the leg in flight (locked) until a status check resolves it.
-        await this.noteOnLegs(t.transferReference, `No answer from Monnify — awaiting confirmation (${message})`);
+        await this.noteOnLegs(t.transferReference, `No answer from ${providerLabel(provider)} — awaiting confirmation (${message})`);
       }
     }
   }
@@ -588,7 +634,7 @@ export class DisbursementService {
           result === 'FAILED'
             ? `${failed?.leg === 'WHT' ? 'WHT leg: ' : ''}${failed?.failureReason ?? 'Declined'}${failed && isLegUnconfirmedFailure(failed) ? ' (check status before retrying)' : ''}`
             : result === 'AWAITING_CONFIRMATION'
-              ? awaiting?.failureReason ?? 'Sent — waiting for Monnify to confirm'
+              ? awaiting?.failureReason ?? `Sent — waiting for ${providerLabel(awaiting?.provider)} to confirm`
               : null,
         references: [...new Set(ls.map((l) => l.transferReference ?? l.reference))],
       });
@@ -635,7 +681,7 @@ export class DisbursementService {
 
   // ─── Check status / recovery / retry ──────────────────────────────────────
 
-  /** "Check status": re-query Monnify for every unresolved leg of the batch. */
+  /** "Check status": re-query the provider for every unresolved leg of the batch. */
   async checkStatus(workspaceId: string, batchId: string) {
     const batch = await this.prisma.batch.findFirst({ where: { id: batchId, workspaceId }, select: { id: true } });
     if (!batch) throw new NotFoundException('Batch not found');
@@ -663,7 +709,7 @@ export class DisbursementService {
       await Promise.all(
         entries.slice(i, i + CHUNK_SIZE).map(async ([ref, ls]) => {
           try {
-            const st = await this.monnify.getTransferStatus(ref);
+            const st = await this.transferStatus(ls[0].provider, ref);
             if (st.status === 'SUCCESS' || st.status === 'FAILED' || st.status === 'REVERSED') {
               await this.ledger.applyTransferOutcome(ref, st.status, { message: st.message, source: 'status_check' });
               tally[st.status === 'SUCCESS' ? 'success' : st.status === 'FAILED' ? 'failed' : 'reversed']++;
@@ -671,7 +717,7 @@ export class DisbursementService {
               await this.ledger.applyTransferOutcome(ref, 'FAILED', {
                 message: ls.some((l) => l.failureReason === REPEAT_BLOCKED_NOTE)
                   ? REPEAT_BLOCKED_FAILURE
-                  : 'Monnify has no record of this transfer — it was not sent',
+                  : `${providerLabel(ls[0].provider)} has no record of this transfer — it was not sent`,
                 source: 'status_check',
               });
               tally.failed++;
@@ -722,7 +768,7 @@ export class DisbursementService {
     if (batch.payoutStatus === 'CANCELLED') throw new BadRequestException('This batch is cancelled');
 
     const where: Prisma.BatchItemWhereInput = { batchId, payoutStatus: { in: ['FAILED', 'REVERSED'] }, ...(itemIds?.length && { id: { in: itemIds } }) };
-    // Failures we never confirmed with Monnify are checked first: the money may have gone out.
+    // Failures we never confirmed with the provider are checked first: the money may have gone out.
     const unconfirmed = await this.prisma.batchItemPayout.findMany({ where: { batchItem: where, status: 'FAILED', statusCheckedAt: null } });
     if (unconfirmed.length) await this.resolveLegs(unconfirmed);
 

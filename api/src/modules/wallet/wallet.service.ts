@@ -2,8 +2,10 @@ import { BadRequestException, Inject, Injectable, Logger, NotFoundException, for
 import { LedgerDirection, LedgerStatus, Prisma, TopupSource, WalletTransactionType } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditLogService, AuditActor } from '../platform/audit-log.service';
-import { AUDIT_ACTIONS, paginate, PaginationDto, runIdempotent } from '../../common';
+import { AUDIT_ACTIONS, CurrentUserData, paginate, PaginationDto, runIdempotent } from '../../common';
 import { MonnifyRequestError, MonnifyService } from '../monnify/monnify.service';
+import { NuvionService } from '../nuvion/nuvion.service';
+import { PAYOUT_PROVIDER_KEY, PayoutProvider, payoutProviderOf } from '../nuvion/payout-provider';
 import { readSettlement } from './settlement-status';
 import { NotificationsService } from '../notifications/notifications.service';
 import { LinkReservedAccountDto, ProvisionReservedAccountDto, RenameReservedAccountDto, TopUpDto, WalletLedgerQueryDto } from './dto';
@@ -55,6 +57,7 @@ export class WalletService {
     @Inject(forwardRef(() => MonnifyService))
     private readonly monnifyService: MonnifyService,
     private readonly notifications: NotificationsService,
+    private readonly nuvion: NuvionService,
   ) {}
 
   // ─── Balance ──────────────────────────────────────────────────────────────
@@ -87,30 +90,73 @@ export class WalletService {
     return this.computeBalance(this.prisma, workspaceId);
   }
 
-  /** Money already promised to transfers still in flight, across every workspace (the Monnify wallet is shared). */
-  async reservedInFlight(db: Db = this.prisma) {
+  /** Money already promised to transfers still in flight on one rail, across every workspace (each payout wallet is shared). */
+  async reservedInFlight(db: Db = this.prisma, provider: PayoutProvider = 'monnify') {
     const sum = await db.batchItemPayout.aggregate({
-      where: { status: { in: ['PENDING', 'PROCESSING'] }, createdAt: { gte: new Date(Date.now() - RESERVED_WINDOW_MS) } },
+      where: { provider, status: { in: ['PENDING', 'PROCESSING'] }, createdAt: { gte: new Date(Date.now() - RESERVED_WINDOW_MS) } },
       _sum: { amount: true },
     });
     return toNum(sum._sum.amount);
   }
 
-  private liveDisplay: { at: number; value: Promise<{ available: number | null }> } | null = null;
+  payoutWalletBalance(provider: PayoutProvider) {
+    return provider === 'nuvion' ? this.nuvion.getWalletBalance() : this.monnifyService.getWalletBalance();
+  }
+
+  private readonly liveDisplay = new Map<PayoutProvider, { at: number; value: Promise<{ available: number | null }> }>();
 
   /**
    * The balance as shown to people: "ready to send" is only what is on the ledger and also in the
    * payout wallet. `awaitingWallet` is the rest. An unreadable wallet leaves the ledger figure.
    */
   async getDisplayBalance(workspaceId: string) {
-    if (!this.liveDisplay || Date.now() - this.liveDisplay.at >= LIVE_DISPLAY_TTL_MS) {
-      this.liveDisplay = { at: Date.now(), value: this.monnifyService.getWalletBalance() };
+    const payoutProvider = await payoutProviderOf(this.prisma, workspaceId);
+    let cached = this.liveDisplay.get(payoutProvider);
+    if (!cached || Date.now() - cached.at >= LIVE_DISPLAY_TTL_MS) {
+      cached = { at: Date.now(), value: this.payoutWalletBalance(payoutProvider) };
+      this.liveDisplay.set(payoutProvider, cached);
     }
-    const [balance, live] = await Promise.all([this.computeBalance(this.prisma, workspaceId), this.liveDisplay.value]);
-    if (live.available === null) return { ...balance, awaitingWallet: 0 };
-    const inWallet = Math.max(0, round2(live.available - (await this.reservedInFlight())));
+    const [balance, live] = await Promise.all([this.computeBalance(this.prisma, workspaceId), cached.value]);
+    // The Nuvion wallet belongs to the company using it, so its members see it; the shared Monnify wallet stays hidden.
+    const shown = { ...balance, payoutProvider, providerBalance: payoutProvider === 'nuvion' ? live.available : null };
+    if (live.available === null) return { ...shown, awaitingWallet: 0 };
+    const inWallet = Math.max(0, round2(live.available - (await this.reservedInFlight(this.prisma, payoutProvider))));
     const readyToSend = Math.min(balance.readyToSend, inWallet);
-    return { ...balance, readyToSend, awaitingWallet: round2(balance.readyToSend - readyToSend) };
+    return { ...shown, readyToSend, awaitingWallet: round2(balance.readyToSend - readyToSend) };
+  }
+
+  // ─── Payout wallet switch (super admin) ───────────────────────────────────
+
+  async getPayoutWallets(workspaceId: string) {
+    const [active, monnify, nuvion] = await Promise.all([
+      payoutProviderOf(this.prisma, workspaceId),
+      this.monnifyService.getWalletBalance(),
+      this.nuvion.getWalletBalance(),
+    ]);
+    return { active, monnify, nuvion: { ...nuvion, configured: this.nuvion.configured } };
+  }
+
+  async setPayoutProvider(workspaceId: string, actor: CurrentUserData, provider: PayoutProvider) {
+    if (provider === 'nuvion' && !this.nuvion.configured) {
+      throw new BadRequestException('Nuvion is not set up on the server yet (missing API key)');
+    }
+    await this.prisma.$transaction(async (tx) => {
+      // Same lock as payout planning, so a switch cannot land in the middle of a disbursement.
+      await lockWallet(tx, workspaceId);
+      const previous = await payoutProviderOf(tx, workspaceId);
+      if (previous === provider) return;
+      const open = await tx.batchItemPayout.count({ where: { workspaceId, status: { in: ['PENDING', 'PROCESSING'] } } });
+      if (open > 0) {
+        throw new BadRequestException(`${open} payment${open === 1 ? ' is' : 's are'} still awaiting confirmation. Resolve them before switching wallets.`);
+      }
+      await tx.appConfig.upsert({
+        where: { workspaceId_key: { workspaceId, key: PAYOUT_PROVIDER_KEY } },
+        create: { workspaceId, key: PAYOUT_PROVIDER_KEY, value: provider, updatedById: actor.id },
+        update: { value: provider, updatedById: actor.id },
+      });
+      await this.audit.recordTx(tx, workspaceId, actor, AUDIT_ACTIONS.CONFIG_UPDATED, PAYOUT_PROVIDER_KEY, { from: previous, to: provider });
+    });
+    return this.getPayoutWallets(workspaceId);
   }
 
   /** Wallet Health card + header pill (spec §5.10.15). */
@@ -142,7 +188,10 @@ export class WalletService {
     } else if (balance.awaitingWallet > 0 && needed <= balance.balance && needed > balance.readyToSend) {
       // The workspace has the money on its records; topping up is not the answer.
       status = 'ATTENTION';
-      message = `₦${balance.awaitingWallet.toLocaleString()} of your balance has not reached the payout wallet yet. Recent top-ups can take a while to clear.`;
+      message =
+        balance.payoutProvider === 'nuvion'
+          ? `₦${balance.awaitingWallet.toLocaleString()} of your balance is not in the Nuvion wallet. Add money to the Nuvion account before paying it.`
+          : `₦${balance.awaitingWallet.toLocaleString()} of your balance has not reached the payout wallet yet. Recent top-ups can take a while to clear.`;
     } else if (needed <= balance.readyToSend) {
       status = 'HEALTHY';
       message = needed > 0 ? 'Enough to pay every open batch.' : 'Nothing waiting to be paid.';
@@ -529,10 +578,14 @@ export class WalletService {
         this.prisma.payoutFundingWait.findMany({ where: { status: 'WAITING' }, select: { workspaceId: true }, distinct: ['workspaceId'] }),
       ]);
       const ids = new Set([...wallets.map((w) => w.id), ...waits.map((w) => w.workspaceId)]);
-      const live = await this.monnifyService.getWalletBalance(); // one shared Monnify wallet, one call per run
+      // Each payout wallet is shared, so it is read once per run.
+      const liveBy = new Map<PayoutProvider, Awaited<ReturnType<MonnifyService['getWalletBalance']>>>();
       const results: Array<{ workspaceId: string; status: string; readyToPay: number; clearing: number; released: number; notified: number }> = [];
       for (const workspaceId of ids) {
         try {
+          const provider = await payoutProviderOf(this.prisma, workspaceId);
+          const live = liveBy.get(provider) ?? (await this.payoutWalletBalance(provider));
+          liveBy.set(provider, live);
           results.push(await this.sweepWorkspace(workspaceId, live));
         } catch (error) {
           this.logger.warn(`Sweep failed for workspace ${workspaceId}: ${(error as Error).message}`);

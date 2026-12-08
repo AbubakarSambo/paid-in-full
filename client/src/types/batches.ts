@@ -170,6 +170,7 @@ export interface DisbursePreviewLine {
 export interface DisbursePreview {
   batchId: string
   batchRef: string
+  provider: 'monnify' | 'nuvion'
   lines: DisbursePreviewLine[]
   total: number
   whtTotal: number

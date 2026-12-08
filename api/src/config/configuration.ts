@@ -52,6 +52,18 @@ export const monnifyConfig = registerAs('monnify', () => ({
   webhookBaseUrl: process.env.MONNIFY_WEBHOOK_BASE_URL,
 }));
 
+// Nuvion — second payout rail, switched on per workspace. Live: https://api.nuvion.co,
+// sandbox: https://api.nuvion.dev (separate dashboards and keys). The API key needs a role that
+// may create transfers; Developer-role keys are refused.
+export const nuvionConfig = registerAs('nuvion', () => ({
+  baseUrl: (process.env.NUVION_BASE_URL || 'https://api.nuvion.co').replace(/\/$/, ''),
+  apiKey: process.env.NUVION_API_KEY?.trim() || undefined,
+  // Only needed when the Nuvion entity has more than one active NGN account.
+  accountId: process.env.NUVION_ACCOUNT_ID?.trim() || undefined,
+  // Follows MONNIFY_MOCK_MODE unless set, so a mocked environment never moves real money.
+  mockMode: (process.env.NUVION_MOCK_MODE ?? process.env.MONNIFY_MOCK_MODE) === 'true',
+}));
+
 export const googleSheetsConfig = registerAs('googleSheets', () => ({
   // Service account JSON key, base64-encoded to survive .env quoting/newlines.
   credentialsBase64: process.env.GOOGLE_SHEETS_CREDENTIALS_BASE64,
