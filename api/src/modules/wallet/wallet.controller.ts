@@ -1,7 +1,7 @@
 import { Body, Controller, Delete, Get, Patch, Post, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Capability, CurrentUser, CurrentUserData, PaginationDto, RequireCapability } from '../../common';
-import { LinkReservedAccountDto, ProvisionReservedAccountDto, RenameReservedAccountDto, TopUpDto, WalletLedgerQueryDto } from './dto';
+import { LinkReservedAccountDto, SetPayoutProviderDto, ProvisionReservedAccountDto, RenameReservedAccountDto, TopUpDto, WalletLedgerQueryDto } from './dto';
 import { WalletService } from './wallet.service';
 
 @ApiTags('Wallet')
@@ -19,6 +19,20 @@ export class WalletController {
   @Get('balance')
   getBalance(@CurrentUser('workspaceId') workspaceId: string) {
     return this.walletService.getDisplayBalance(workspaceId);
+  }
+
+  @Get('providers')
+  @RequireCapability(Capability.SUPER_ADMIN)
+  @ApiOperation({ summary: 'Super admin: which wallet this company pays from, and both balances' })
+  payoutWallets(@CurrentUser('workspaceId') workspaceId: string) {
+    return this.walletService.getPayoutWallets(workspaceId);
+  }
+
+  @Post('provider')
+  @RequireCapability(Capability.SUPER_ADMIN)
+  @ApiOperation({ summary: 'Super admin: switch the wallet this company pays from' })
+  setPayoutProvider(@CurrentUser() user: CurrentUserData, @Body() dto: SetPayoutProviderDto) {
+    return this.walletService.setPayoutProvider(user.workspaceId, user, dto.provider);
   }
 
   @Get('ledger')

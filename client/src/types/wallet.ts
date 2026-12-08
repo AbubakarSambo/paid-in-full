@@ -1,5 +1,13 @@
 // Wallet types. Mirrors api/src/modules/wallet (GET /wallet, /wallet/ledger, /wallet/topups …).
 
+export type PayoutProvider = 'monnify' | 'nuvion'
+
+export interface PayoutWallets {
+  active: PayoutProvider
+  monnify: { available: number | null; reason: string | null }
+  nuvion: { available: number | null; reason: string | null; configured: boolean }
+}
+
 export interface WalletBalance {
   workspaceId: string
   /** Confirmed credits − (completed + in-flight debits). */
@@ -12,6 +20,10 @@ export interface WalletBalance {
   confirmedCredits: number
   completedDebits: number
   inFlightDebits: number
+  /** The wallet this company's payments go out from. */
+  payoutProvider?: PayoutProvider
+  /** Nuvion wallet balance; null when unknown or when paying from Monnify. */
+  providerBalance?: number | null
 }
 
 export interface WalletAccountInfo {

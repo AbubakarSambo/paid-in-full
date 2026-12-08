@@ -6,6 +6,7 @@ function build(opts: { mock?: boolean; workspaces?: any[]; list?: (ref: string) 
   const prisma: any = {
     workspace: { findMany: jest.fn().mockResolvedValue(opts.workspaces ?? []) },
     payoutFundingWait: { findMany: jest.fn().mockResolvedValue([]) },
+    appConfig: { findUnique: jest.fn().mockResolvedValue(null) },
     batch: { findMany: jest.fn().mockResolvedValue([]) },
   };
   const audit: any = { record: jest.fn().mockResolvedValue(undefined) };
@@ -14,7 +15,7 @@ function build(opts: { mock?: boolean; workspaces?: any[]; list?: (ref: string) 
     listReservedAccountTransactions: jest.fn(async (ref: string) => (opts.list ? opts.list(ref) : [])),
   };
   const notifications: any = { notify: jest.fn().mockResolvedValue({}) };
-  const svc = new WalletService(prisma, audit, monnify, notifications);
+  const svc = new WalletService(prisma, audit, monnify, notifications, {} as any);
   (svc as any).logger = noopLogger();
   if (opts.recordTopup) (svc as any).recordTopup = opts.recordTopup;
   return { svc, prisma, audit, monnify, notifications };

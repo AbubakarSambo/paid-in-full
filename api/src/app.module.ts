@@ -11,6 +11,7 @@ import { UsersModule } from './modules/users';
 import { WorkspacesModule } from './modules/workspaces';
 import { VendorsModule } from './modules/vendors/vendors.module';
 import { MonnifyModule } from './modules/monnify/monnify.module';
+import { NuvionModule } from './modules/nuvion/nuvion.module';
 import { WalletModule } from './modules/wallet/wallet.module';
 import { WhtModule } from './modules/wht/wht.module';
 import { RequisitionsModule } from './modules/requisitions/requisitions.module';
@@ -67,6 +68,7 @@ import {
     WorkspacesModule,
     VendorsModule,
     MonnifyModule,
+    NuvionModule,
     WalletModule,
     WhtModule,
     RequisitionsModule,

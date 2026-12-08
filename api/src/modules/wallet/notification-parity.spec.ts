@@ -62,7 +62,7 @@ describe('wallet top-up push (Lovable parity)', () => {
   function wallet() {
     const prisma: any = { workspaceMember: { findMany: jest.fn().mockResolvedValue([{ userId: 'a' }, { userId: 'b' }]) } };
     const notifications: any = { notify: jest.fn().mockResolvedValue({}) };
-    const svc = new WalletService(prisma, {} as any, {} as any, notifications);
+    const svc = new WalletService(prisma, {} as any, {} as any, notifications, {} as any);
     (svc as any).logger = { warn: jest.fn() };
     return { svc, notifications };
   }

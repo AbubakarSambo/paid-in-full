@@ -370,6 +370,11 @@ function TopUpDialog({ open, onClose }: { open: boolean; onClose: () => void }) 
               </div>
             </div>
           </div>
+          {wallet?.payoutProvider === 'nuvion' && (
+            <p className="rounded-xl border border-orange/40 bg-orange/10 px-3 py-2.5 text-sm text-orange">
+              Payments currently go out from your Nuvion wallet. Money sent to this account is added to your balance here, but does not reach Nuvion.
+            </p>
+          )}
           <p className="text-xs text-text-dim">Transfers usually land within a few minutes. If one is missing, use “Reconcile top-ups” in the ⋮ menu.</p>
           {wallet?.mockMode && canPay && (
             <div className="rounded-xl border border-dashed border-border p-4">

@@ -1,9 +1,9 @@
 import { WalletService } from './wallet.service';
 
 function build(live: number | null, ledger: number, inFlight = 0) {
-  const prisma: any = { batchItemPayout: { aggregate: jest.fn().mockResolvedValue({ _sum: { amount: inFlight } }) } };
+  const prisma: any = { appConfig: { findUnique: jest.fn().mockResolvedValue(null) }, batchItemPayout: { aggregate: jest.fn().mockResolvedValue({ _sum: { amount: inFlight } }) } };
   const monnify: any = { getWalletBalance: jest.fn().mockResolvedValue({ available: live, reason: null }) };
-  const svc = new WalletService(prisma, {} as any, monnify, {} as any);
+  const svc = new WalletService(prisma, {} as any, monnify, {} as any, {} as any);
   (svc as any).computeBalance = jest.fn().mockResolvedValue({ balance: ledger, readyToSend: ledger });
   return { svc, monnify };
 }
@@ -31,5 +31,50 @@ describe('getDisplayBalance (ready to send)', () => {
     await svc.getDisplayBalance('a');
     await svc.getDisplayBalance('b');
     expect(monnify.getWalletBalance).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('getDisplayBalance on Nuvion', () => {
+  it('is capped by the Nuvion wallet and only sets aside Nuvion money in flight', async () => {
+    const aggregate = jest.fn().mockResolvedValue({ _sum: { amount: 1_000 } });
+    const prisma: any = { appConfig: { findUnique: jest.fn().mockResolvedValue({ value: 'nuvion' }) }, batchItemPayout: { aggregate } };
+    const monnify: any = { getWalletBalance: jest.fn() };
+    const nuvion: any = { getWalletBalance: jest.fn().mockResolvedValue({ available: 4_900, reason: null }) };
+    const svc = new WalletService(prisma, {} as any, monnify, {} as any, nuvion);
+    (svc as any).computeBalance = jest.fn().mockResolvedValue({ balance: 16_464, readyToSend: 16_464 });
+    expect(await svc.getDisplayBalance('w')).toMatchObject({ payoutProvider: 'nuvion', providerBalance: 4_900, readyToSend: 3_900, awaitingWallet: 12_564 });
+    expect(aggregate.mock.calls[0][0].where.provider).toBe('nuvion');
+    expect(monnify.getWalletBalance).not.toHaveBeenCalled();
+  });
+});
+
+describe('setPayoutProvider', () => {
+  function build(open: number, configured = true) {
+    const upsert = jest.fn();
+    const tx: any = {
+      $queryRaw: jest.fn(),
+      appConfig: { findUnique: jest.fn().mockResolvedValue(null), upsert },
+      batchItemPayout: { count: jest.fn().mockResolvedValue(open) },
+    };
+    const prisma: any = { $transaction: (fn: any) => fn(tx) };
+    const svc = new WalletService(prisma, { recordTx: jest.fn() } as any, {} as any, {} as any, { configured } as any);
+    (svc as any).getPayoutWallets = jest.fn();
+    return { svc, upsert };
+  }
+
+  it('switches when nothing is awaiting confirmation', async () => {
+    const { svc, upsert } = build(0);
+    await svc.setPayoutProvider('w', { id: 'u' } as any, 'nuvion');
+    expect(upsert.mock.calls[0][0].create).toMatchObject({ key: 'payment_provider', value: 'nuvion' });
+  });
+
+  it('refuses while a payment is awaiting confirmation', async () => {
+    const { svc, upsert } = build(2);
+    await expect(svc.setPayoutProvider('w', { id: 'u' } as any, 'nuvion')).rejects.toThrow('awaiting confirmation');
+    expect(upsert).not.toHaveBeenCalled();
+  });
+
+  it('refuses Nuvion when the server has no key', async () => {
+    await expect(build(0, false).svc.setPayoutProvider('w', { id: 'u' } as any, 'nuvion')).rejects.toThrow('not set up');
   });
 });
