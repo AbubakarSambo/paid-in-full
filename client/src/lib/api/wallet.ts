@@ -10,6 +10,8 @@ import type {
   WalletLedgerRow,
   WalletSummary,
   WalletTopupRow,
+  PayoutProvider,
+  PayoutWallets,
 } from '@/types/wallet'
 
 const data = <T,>(p: Promise<{ data: T }>) => p.then((r) => r.data)
@@ -21,6 +23,7 @@ export const walletKeys = {
   balance: ['wallet', 'balance'] as const,
   ledger: (q: LedgerQuery) => ['wallet', 'ledger', q] as const,
   topups: (page: number) => ['wallet', 'topups', page] as const,
+  providers: ['wallet', 'providers'] as const,
 }
 
 export const walletApi = {
@@ -29,6 +32,10 @@ export const walletApi = {
   ledger: (q: LedgerQuery) => data(api.get<PageOf<WalletLedgerRow>>('/wallet/ledger', { params: q })),
   topups: (page = 1, limit = 20) => data(api.get<PageOf<WalletTopupRow>>('/wallet/topups', { params: { page, limit } })),
   reconcileTopups: () => data(api.post<ReconcileTopupsResult>('/wallet/topups/reconcile')),
+
+  // Payout wallet switch (super admin)
+  providers: () => data(api.get<PayoutWallets>('/wallet/providers')),
+  setProvider: (provider: PayoutProvider) => data(api.post<PayoutWallets>('/wallet/provider', { provider })),
 
   // Reserved account (admin)
   provision: (body: ProvisionAccountInput) => data(api.post<WalletAccountInfo>('/wallet/account/provision', body)),

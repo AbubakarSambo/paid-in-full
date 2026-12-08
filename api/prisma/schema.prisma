@@ -1027,6 +1027,8 @@ model BatchItemPayout {
   /// When the provider confirmed the final status (webhook or status query). A FAILED leg without
   /// it is "failed without a status check" and its line is not safe to pay again.
   statusCheckedAt          DateTime?    @map("status_checked_at")
+  /// Payout rail the leg was sent on: "monnify" or "nuvion".
+  provider                 String       @default("monnify")
 
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
@@ -1953,4 +1955,18 @@ model GoodsReceipt {
 
   @@index([workspaceId])
   @@map("goods_receipts")
+}
+
+/// Nuvion's saved ids for one destination bank account.
+model NuvionRecipient {
+  id                String   @id @default(uuid())
+  bankCode          String   @map("bank_code")
+  accountNumber     String   @map("account_number")
+  counterpartyId    String   @map("counterparty_id")
+  paymentDetailId   String   @map("payment_detail_id")
+  accountHolderName String   @map("account_holder_name")
+  createdAt         DateTime @default(now()) @map("created_at")
+
+  @@unique([bankCode, accountNumber])
+  @@map("nuvion_recipients")
 }
