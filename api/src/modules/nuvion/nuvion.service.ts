@@ -152,7 +152,8 @@ export class NuvionService {
       url,
       description: 'Paid in Full payment updates',
       expires_in: 31_536_000,
-      enabled_events: { outflows: { completed: true, failed: true, cancelled: true, refunded: true } },
+      // Nuvion rejects the request unless `created` is stated, even when off.
+      enabled_events: { outflows: { created: false, completed: true, failed: true, cancelled: true, refunded: true } },
     });
     const { id, secret } = json.data ?? {};
     if (!id || !secret) throw new NuvionRequestError('Nuvion did not return a webhook secret', 0);
