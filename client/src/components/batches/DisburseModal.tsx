@@ -657,7 +657,7 @@ function TotalsPanel({
         </div>
         <div>
           <MicroLabel>Ready to send now</MicroLabel>
-          <p className="mt-1 text-lg font-semibold tabular-nums">{preview ? naira(preview.readyToSend) : '—'}</p>
+          <p className="mt-1 text-lg font-semibold tabular-nums">{preview ? (preview.balanceUnknown ? 'Unavailable' : naira(preview.readyToSend)) : '—'}</p>
           {preview && preview.clearing > 0 && <p className="text-xs text-text-dim">{naira(preview.clearing)} clearing</p>}
         </div>
         <div>

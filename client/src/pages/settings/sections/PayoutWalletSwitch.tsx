@@ -21,11 +21,11 @@ export default function PayoutWalletSwitch() {
 
   const choose = async (provider: PayoutProvider, label: string) => {
     if (provider === d.active || busy) return
-    if (!window.confirm(`Send this company's payments from the ${label} wallet from now on?`)) return
+    if (!window.confirm(`Send ${d.company}'s payments from the ${label} wallet from now on?`)) return
     setBusy(true)
     try {
       await walletApi.setProvider(provider)
-      toast.success(`Payments now go out from ${label}`)
+      toast.success(`${d.company}'s payments now go out from ${label}`)
       await qc.invalidateQueries({ queryKey: walletKeys.all })
     } catch (err) {
       toast.error(await apiErrorMessage(err))
@@ -36,20 +36,21 @@ export default function PayoutWalletSwitch() {
 
   return (
     <div className="rounded-xl border border-border bg-surface2 p-4">
-      <p className="text-sm font-semibold">Payout wallet</p>
+      <p className="text-sm font-semibold">Payout wallet for {d.company}</p>
       <p className="mb-3 text-xs text-text-dim">Only super admins see this. Payments go out from the selected wallet only.</p>
       <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Payout wallet">
         {WALLETS.map((w) => {
           const on = d.active === w.id
           const balance = d[w.id].available
           const missing = w.id === 'nuvion' && !d.nuvion.configured
+          const taken = w.id === 'nuvion' && d.nuvion.usedBy.length > 0
           return (
             <button
               key={w.id}
               type="button"
               role="radio"
               aria-checked={on}
-              disabled={busy || (missing && !on)}
+              disabled={busy || ((missing || taken) && !on)}
               onClick={() => choose(w.id, w.label)}
               className={`rounded-xl border p-3 text-left disabled:opacity-50 ${on ? 'border-gold bg-gold/10' : 'border-border hover:border-gold/50'}`}
             >
@@ -61,6 +62,11 @@ export default function PayoutWalletSwitch() {
           )
         })}
       </div>
+      {d.nuvion.usedBy.length > 0 && (
+        <p className="mt-2 text-xs text-orange">
+          {d.active === 'nuvion' ? 'Nuvion is also set for' : 'Nuvion is in use by'} {d.nuvion.usedBy.join(', ')}. Only one company can use it.
+        </p>
+      )}
       {d.nuvion.configured && d.nuvion.reason && <p className="mt-2 text-xs text-orange">{d.nuvion.reason}</p>}
     </div>
   )
