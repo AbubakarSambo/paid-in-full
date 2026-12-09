@@ -377,3 +377,26 @@ export interface PlatformInsights {
   }
   generatedAt: string
 }
+
+/** Money-free usage for support staff (CLIENT_SETUP). */
+export interface PlatformUsage {
+  range: { days: number; from: string; to: string; timezone: string }
+  weekdays: Array<{ day: string; payoutCount: number; actions: number; activeUsers: number }>
+  workspaces: Array<{
+    id: string
+    name: string
+    status: string
+    planTier: string
+    createdAt: string
+    members: number
+    activeUsers: number
+    activeDays: number
+    paymentCount: number
+    failedCount: number
+    lastActivityAt: string | null
+    lastPaymentAt: string | null
+    daysSinceActivity: number | null
+    daysSincePayment: number | null
+  }>
+  generatedAt: string
+}

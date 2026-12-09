@@ -4,6 +4,7 @@ import type {
   AuditLogRow,
   AutoDebitOverview,
   PlatformInsights,
+  PlatformUsage,
   Checklist,
   ClientRow,
   InviteResult,
@@ -177,5 +178,6 @@ export const superAdminApi = {
   grant: (email: string) => data(api.post('/super-admin/team/grant', { email })),
   revoke: (email: string) => data(api.post('/super-admin/team/remove', { email })),
   autoDebit: () => data(api.get<AutoDebitOverview>('/super-admin/auto-debit')),
+  usage: (days: number) => data(api.get<PlatformUsage>('/super-admin/usage', { params: { days } })),
   insights: (days: number) => data(api.get<PlatformInsights>('/super-admin/insights', { params: { days } })),
 }
