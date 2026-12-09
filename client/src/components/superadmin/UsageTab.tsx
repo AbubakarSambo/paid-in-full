@@ -52,8 +52,7 @@ export default function UsageTab() {
 }
 
 function Body({ d, quietOnly }: { d: PlatformUsage; quietOnly: boolean }) {
-  const active = d.workspaces.filter((w) => w.status === 'ACTIVE')
-  const rows = active.filter((w) => !quietOnly || w.daysSinceActivity == null || w.daysSinceActivity >= QUIET_DAYS)
+  const rows = d.workspaces.filter((w) => w.status !== 'DEAD').filter((w) => !quietOnly || w.daysSinceActivity == null || w.daysSinceActivity >= QUIET_DAYS)
   return (
     <>
       <Panel title="Usage by day of the week (Lagos)" meta="Payments made and people active on each weekday">
@@ -82,14 +81,14 @@ function Body({ d, quietOnly }: { d: PlatformUsage; quietOnly: boolean }) {
       </Panel>
       <Panel
         title={`Clients (${rows.length})`}
-        meta={`Last ${d.range.days} days. Active days = days someone did something. Quiet clients are worth a call.`}
+        meta={`Last ${d.range.days} days. Active days = days someone did something. Quiet clients are worth a call. Dead workspaces are hidden.`}
       >
         <TableScroll>
           <table className="w-full min-w-[900px] text-sm">
             <thead>
               <tr>
                 <th className={th}>Client</th>
-                <th className={th}>Plan</th>
+                <th className={th}>Plan / status</th>
                 <th className={thNum}>Active days</th>
                 <th className={thNum}>People (active / total)</th>
                 <th className={thNum}>Payments</th>
@@ -104,7 +103,7 @@ function Body({ d, quietOnly }: { d: PlatformUsage; quietOnly: boolean }) {
                 return (
                   <tr key={w.id} className="border-t border-border">
                     <td className={cn(td, 'font-semibold text-foreground')}>{w.name}</td>
-                    <td className={cn(td, 'text-text-dim')}>{w.planTier.toLowerCase()}</td>
+                    <td className={cn(td, 'text-text-dim')}>{w.planTier.toLowerCase()} · {w.status.toLowerCase()}</td>
                     <td className={tdNum}>
                       {w.activeDays} / {d.range.days}
                     </td>
