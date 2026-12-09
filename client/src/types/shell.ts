@@ -342,6 +342,7 @@ export interface PlatformInsights {
   }
   series: Array<{ day: string; payoutVolume: number; payoutCount: number; failed: number; topupVolume: number; topupCount: number; activeUsers: number }>
   hours: Array<{ hour: number; payoutCount: number; payoutVolume: number }>
+  weekdays: Array<{ day: string; payoutCount: number; payoutVolume: number; actions: number; activeUsers: number }>
   workspaces: Array<{
     id: string
     name: string
@@ -350,6 +351,7 @@ export interface PlatformInsights {
     createdAt: string
     members: number
     activeUsers: number
+    activeDays: number
     payoutVolume: number
     payoutCount: number
     sharePct: number

@@ -91,6 +91,7 @@ function Body({ d }: { d: PlatformInsights }) {
         <Activity d={d} />
         <Hours d={d} />
       </div>
+      <Weekdays d={d} />
       <Workspaces d={d} />
       <div className="grid gap-6 lg:grid-cols-2">
         <Funnel d={d} />
@@ -316,6 +317,63 @@ function Hours({ d }: { d: PlatformInsights }) {
   )
 }
 
+function Weekdays({ d }: { d: PlatformInsights }) {
+  const rows = d.weekdays
+  return (
+    <Panel title="Usage by day of the week (Lagos)" meta="Payments made and money paid out on each weekday, plus how many people did something">
+      <div className="grid gap-6 lg:grid-cols-2">
+        <div className="h-[240px]">
+          <ResponsiveContainer width="100%" height="100%">
+            <BarChart data={rows} margin={{ top: 8, right: 12, bottom: 0, left: 0 }} barCategoryGap="20%">
+              <CartesianGrid vertical={false} stroke={gridStroke} />
+              <XAxis dataKey="day" tick={axisTick} axisLine={false} tickLine={false} />
+              <YAxis tick={axisTick} axisLine={false} tickLine={false} width={40} allowDecimals={false} />
+              <Tooltip
+                cursor={{ fill: 'var(--surface2)' }}
+                content={({ active, label, payload }: Tip) => (
+                  <CountTip
+                    active={active}
+                    label={String(label)}
+                    rows={[
+                      { name: 'Payments', color: SERIES_PRIMARY, value: Number(payload?.[0]?.payload?.payoutCount ?? 0) },
+                      { name: 'People active', color: SERIES_SECONDARY, value: Number(payload?.[0]?.payload?.activeUsers ?? 0) },
+                    ]}
+                  />
+                )}
+              />
+              <Bar dataKey="payoutCount" fill={SERIES_PRIMARY} radius={[3, 3, 0, 0]} isAnimationActive={false} />
+            </BarChart>
+          </ResponsiveContainer>
+        </div>
+        <TableScroll>
+          <table className="w-full text-sm">
+            <thead>
+              <tr>
+                <th className={th}>Day</th>
+                <th className={thNum}>Payments</th>
+                <th className={thNum}>Paid out</th>
+                <th className={thNum}>People active</th>
+                <th className={thNum}>Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {d.weekdays.map((w) => (
+                <tr key={w.day} className="border-t border-border">
+                  <td className={cn(td, 'font-semibold text-foreground')}>{w.day}</td>
+                  <td className={tdNum}>{num(w.payoutCount)}</td>
+                  <td className={tdNum}>{naira(w.payoutVolume)}</td>
+                  <td className={tdNum}>{num(w.activeUsers)}</td>
+                  <td className={tdNum}>{num(w.actions)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </TableScroll>
+      </div>
+    </Panel>
+  )
+}
+
 // ─── Tables ────────────────────────────────────────────────────────────────
 
 function Workspaces({ d }: { d: PlatformInsights }) {
@@ -323,7 +381,7 @@ function Workspaces({ d }: { d: PlatformInsights }) {
   return (
     <Panel title={`Workspaces (${rows.length})`} meta={`Last ${d.range.days} days, sorted by amount paid. Balance is the ledger balance now.`}>
       <TableScroll>
-        <table className="w-full min-w-[900px] text-sm">
+        <table className="w-full min-w-[980px] text-sm">
           <thead>
             <tr>
               <th className={th}>Workspace</th>
@@ -335,6 +393,7 @@ function Workspaces({ d }: { d: PlatformInsights }) {
               <th className={thNum}>Failure</th>
               <th className={thNum}>Balance</th>
               <th className={thNum}>Users (active / total)</th>
+              <th className={thNum}>Active days</th>
               <th className={th}>Last activity</th>
             </tr>
           </thead>
@@ -353,6 +412,9 @@ function Workspaces({ d }: { d: PlatformInsights }) {
                 <td className={cn(tdNum, w.balance < 0 && 'text-orange')}>{naira(w.balance)}</td>
                 <td className={tdNum}>
                   {w.activeUsers} / {w.members}
+                </td>
+                <td className={tdNum}>
+                  {w.activeDays} / {d.range.days}
                 </td>
                 <td className={cn(td, 'text-text-dim')}>{w.lastActivityAt ? timeAgo(w.lastActivityAt) : '—'}</td>
               </tr>

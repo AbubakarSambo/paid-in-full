@@ -24,11 +24,12 @@ export class InsightsService {
     const from = new Date(now.getTime() - days * 86_400_000);
     const prevFrom = new Date(from.getTime() - days * 86_400_000);
 
-    const [cur, prev, series, hours, byWorkspace, funnel, plans, health] = await Promise.all([
+    const [cur, prev, series, hours, weekdays, byWorkspace, funnel, plans, health] = await Promise.all([
       this.period(from, now),
       this.period(prevFrom, from),
       this.dailySeries(from, now),
       this.hourly(from, now),
+      this.weekdayUsage(from, now),
       this.workspaces(from, now),
       this.funnel(from, now),
       this.plans(),
@@ -44,6 +45,7 @@ export class InsightsService {
       headline,
       series,
       hours,
+      weekdays,
       workspaces: byWorkspace,
       funnel,
       plans,
@@ -143,12 +145,31 @@ export class InsightsService {
     return Array.from({ length: 24 }, (_, h) => ({ hour: h, payoutCount: n(byHour.get(h)?.cnt), payoutVolume: n(byHour.get(h)?.amount) }));
   }
 
+  /** Usage by day of the Lagos week (Mon-Sun): payments made, money paid, and audited actions taken. */
+  private async weekdayUsage(from: Date, to: Date) {
+    const [pay, act] = await Promise.all([
+      this.prisma.$queryRaw<Array<{ d: number; cnt: bigint; amount: Prisma.Decimal }>>`
+        SELECT EXTRACT(ISODOW FROM (COALESCE(completed_at, created_at) AT TIME ZONE ${TZ}))::int AS d, COUNT(*) AS cnt, SUM(amount) AS amount
+        FROM batch_item_payouts WHERE status = 'SUCCESS' AND leg = 'VENDOR' AND COALESCE(completed_at, created_at) >= ${from} AND COALESCE(completed_at, created_at) < ${to}
+        GROUP BY 1`,
+      this.prisma.$queryRaw<Array<{ d: number; actions: bigint; users: bigint }>>`
+        SELECT EXTRACT(ISODOW FROM (created_at AT TIME ZONE ${TZ}))::int AS d, COUNT(*) AS actions, COUNT(DISTINCT user_id) AS users
+        FROM audit_log WHERE user_id IS NOT NULL AND created_at >= ${from} AND created_at < ${to} GROUP BY 1`,
+    ]);
+    const names = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+    return names.map((day, i) => {
+      const p = pay.find((r) => r.d === i + 1);
+      const a = act.find((r) => r.d === i + 1);
+      return { day, payoutCount: n(p?.cnt), payoutVolume: n(p?.amount), actions: n(a?.actions), activeUsers: n(a?.users) };
+    });
+  }
+
   private async workspaces(from: Date, to: Date) {
     const rows = await this.prisma.$queryRaw<
       Array<{
         id: string; name: string; status: string; plan_tier: string; created_at: Date; members: bigint;
         pay_amount: Prisma.Decimal; pay_count: bigint; fail_count: bigint; all_count: bigint; topup_amount: Prisma.Decimal;
-        balance: Prisma.Decimal; last_activity: Date | null; active_users: bigint;
+        balance: Prisma.Decimal; last_activity: Date | null; active_users: bigint; active_days: bigint;
       }>
     >`
       SELECT w.id, w.name, w.status::text AS status, w.plan_tier::text AS plan_tier, w.created_at,
@@ -157,7 +178,7 @@ export class InsightsService {
         COALESCE(t.amount, 0) AS topup_amount,
         COALESCE((SELECT SUM(amount) FROM wallet_ledger_entries l WHERE l.workspace_id = w.id AND l.status = 'COMPLETED' AND l.provider = 'monnify'), 0) AS balance,
         (SELECT MAX(created_at) FROM audit_log a WHERE a.workspace_id = w.id) AS last_activity,
-        COALESCE(au.users, 0) AS active_users
+        COALESCE(au.users, 0) AS active_users, COALESCE(au.days, 0) AS active_days
       FROM workspaces w
       LEFT JOIN LATERAL (
         SELECT SUM(amount) FILTER (WHERE status = 'SUCCESS' AND leg = 'VENDOR') AS pay_amount,
@@ -171,7 +192,7 @@ export class InsightsService {
         WHERE x.workspace_id = w.id AND x.status = 'SUCCESS' AND x.source <> 'MANUAL_RECONCILIATION' AND COALESCE(x.paid_at, x.created_at) >= ${from} AND COALESCE(x.paid_at, x.created_at) < ${to}
       ) t ON true
       LEFT JOIN LATERAL (
-        SELECT COUNT(DISTINCT user_id) AS users FROM audit_log a WHERE a.workspace_id = w.id AND a.user_id IS NOT NULL AND a.created_at >= ${from} AND a.created_at < ${to}
+        SELECT COUNT(DISTINCT user_id) AS users, COUNT(DISTINCT (a.created_at AT TIME ZONE ${TZ})::date) AS days FROM audit_log a WHERE a.workspace_id = w.id AND a.user_id IS NOT NULL AND a.created_at >= ${from} AND a.created_at < ${to}
       ) au ON true
       ORDER BY COALESCE(p.pay_amount, 0) DESC, w.name`;
     const total = rows.reduce((s, r) => s + n(r.pay_amount), 0);
@@ -183,6 +204,7 @@ export class InsightsService {
       createdAt: r.created_at,
       members: n(r.members),
       activeUsers: n(r.active_users),
+      activeDays: n(r.active_days),
       payoutVolume: n(r.pay_amount),
       payoutCount: n(r.pay_count),
       sharePct: total ? Math.round((n(r.pay_amount) / total) * 1000) / 10 : 0,
