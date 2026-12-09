@@ -54,6 +54,67 @@ export class InsightsService {
     };
   }
 
+  /**
+   * Money-free usage for support staff (CLIENT_SETUP): who is using the platform, how often, and who
+   * has gone quiet. Counts and dates only; no amounts, balances or volumes ever leave this method.
+   */
+  async usage(daysRaw?: number) {
+    const days = Math.min(Math.max(Math.floor(daysRaw || 30), 1), 365);
+    const now = new Date();
+    const from = new Date(now.getTime() - days * 86_400_000);
+    const [rows, weekdays] = await Promise.all([
+      this.prisma.$queryRaw<
+        Array<{
+          id: string; name: string; status: string; plan_tier: string; created_at: Date; members: bigint;
+          active_users: bigint; active_days: bigint; pay_count: bigint; fail_count: bigint; last_activity: Date | null; last_payment: Date | null;
+        }>
+      >`
+        SELECT w.id, w.name, w.status::text AS status, w.plan_tier::text AS plan_tier, w.created_at,
+          (SELECT COUNT(*) FROM workspace_members m WHERE m.workspace_id = w.id AND m.is_active) AS members,
+          COALESCE(au.users, 0) AS active_users, COALESCE(au.days, 0) AS active_days,
+          COALESCE(p.pay_count, 0) AS pay_count, COALESCE(p.fail_count, 0) AS fail_count,
+          (SELECT MAX(created_at) FROM audit_log a WHERE a.workspace_id = w.id) AS last_activity,
+          (SELECT MAX(COALESCE(b.completed_at, b.created_at)) FROM batch_item_payouts b WHERE b.workspace_id = w.id AND b.status = 'SUCCESS' AND b.leg = 'VENDOR') AS last_payment
+        FROM workspaces w
+        LEFT JOIN LATERAL (
+          SELECT COUNT(DISTINCT user_id) AS users, COUNT(DISTINCT (a.created_at AT TIME ZONE ${TZ})::date) AS days
+          FROM audit_log a WHERE a.workspace_id = w.id AND a.user_id IS NOT NULL AND a.created_at >= ${from} AND a.created_at < ${now}
+        ) au ON true
+        LEFT JOIN LATERAL (
+          SELECT COUNT(*) FILTER (WHERE status = 'SUCCESS' AND leg = 'VENDOR') AS pay_count,
+                 COUNT(*) FILTER (WHERE status IN ('FAILED','REVERSED') AND leg = 'VENDOR') AS fail_count
+          FROM batch_item_payouts b WHERE b.workspace_id = w.id AND COALESCE(b.completed_at, b.created_at) >= ${from} AND COALESCE(b.completed_at, b.created_at) < ${now}
+        ) p ON true
+        ORDER BY COALESCE(au.days, 0) DESC, w.name`,
+      this.weekdayUsage(from, now),
+    ]);
+    const dayMs = 86_400_000;
+    return {
+      range: { days, from: from.toISOString(), to: now.toISOString(), timezone: TZ },
+      weekdays: weekdays.map(({ day, payoutCount, actions, activeUsers }) => ({ day, payoutCount, actions, activeUsers })),
+      workspaces: rows.map((r) => {
+        const last = r.last_activity ?? null;
+        return {
+          id: r.id,
+          name: r.name,
+          status: r.status,
+          planTier: r.plan_tier,
+          createdAt: r.created_at,
+          members: n(r.members),
+          activeUsers: n(r.active_users),
+          activeDays: n(r.active_days),
+          paymentCount: n(r.pay_count),
+          failedCount: n(r.fail_count),
+          lastActivityAt: last,
+          lastPaymentAt: r.last_payment,
+          daysSinceActivity: last ? Math.floor((now.getTime() - new Date(last).getTime()) / dayMs) : null,
+          daysSincePayment: r.last_payment ? Math.floor((now.getTime() - new Date(r.last_payment).getTime()) / dayMs) : null,
+        };
+      }),
+      generatedAt: now.toISOString(),
+    };
+  }
+
   /** The headline numbers for one window. */
   private async period(from: Date, to: Date) {
     const [pay, top, ws, users, newWs, newUsers, newVendors] = await Promise.all([
