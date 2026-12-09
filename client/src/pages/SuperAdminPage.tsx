@@ -14,6 +14,7 @@ import { usePermissions } from '@/lib/permissions'
 import { useAuthStore, type StoreWorkspace } from '@/stores/authStore'
 import { Chip } from '@/components/layout/Dropdown'
 import InsightsTab from '@/components/superadmin/InsightsTab'
+import UsageTab from '@/components/superadmin/UsageTab'
 import { Logo } from '@/components/layout/Header'
 import { copyText, naira, timeAgo, useShellUi, applySkin } from '@/components/layout/shellStore'
 import { cn } from '@/lib/utils'
@@ -32,7 +33,7 @@ const TIERS = ['STARTER', 'GROWTH', 'ENTERPRISE']
 const ymd = (d?: string | null) => (d ? new Date(d).toISOString().slice(0, 10) : '—')
 const dateInput = (d?: string | null) => (d ? new Date(d).toISOString().slice(0, 10) : '')
 
-type Tab = 'clients' | 'insights' | 'team' | 'autodebit'
+type Tab = 'clients' | 'usage' | 'insights' | 'team' | 'autodebit'
 
 /** Spec §14 /super-admin. CLIENT_SETUP staff see no money figures (the server strips them too). */
 export default function SuperAdminPage() {
@@ -48,6 +49,7 @@ export default function SuperAdminPage() {
 
   const tabs: Array<{ key: Tab; label: string }> = [
     { key: 'clients', label: 'Clients' },
+    { key: 'usage', label: 'Usage' },
     ...(isSuperAdmin
       ? ([
           { key: 'insights', label: 'Insights' },
@@ -104,6 +106,7 @@ export default function SuperAdminPage() {
       </header>
       <main className="mx-auto max-w-[1400px] px-4 py-6 md:px-6">
         {tab === 'clients' && <ClientsTab />}
+        {tab === 'usage' && <UsageTab />}
         {tab === 'insights' && isSuperAdmin && <InsightsTab />}
         {tab === 'team' && isSuperAdmin && <TeamTab />}
         {tab === 'autodebit' && isSuperAdmin && <AutoDebitTab />}

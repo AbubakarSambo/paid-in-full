@@ -25,6 +25,12 @@ export class SuperAdminController {
     return this.insights.insights(Number(days) || 30);
   }
 
+  /** Money-free usage for support staff: CLIENT_SETUP or SUPER_ADMIN. ?days=30 (1-365). */
+  @Get('usage')
+  usage(@Query('days') days?: string) {
+    return this.insights.usage(Number(days) || 30);
+  }
+
   @Get('kpis')
   kpis(@CurrentUser() user: CurrentUserData) {
     return this.superAdmin.kpis(user);
