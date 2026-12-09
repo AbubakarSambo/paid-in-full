@@ -367,6 +367,18 @@ export function DisburseModal({ batchId, batchRef, onClose, resumeClientRequestI
         )
       )}
 
+      {(phase === 'select' || phase === 'confirm') && (
+        <div className={phase === 'select' ? 'sticky -top-4 z-10 -mx-1 mb-4 bg-background px-1 pb-1 pt-1' : ''}>
+        <TotalsPanel
+          preview={preview}
+          loading={!!request && !previewFresh}
+          nothingSelected={!selected.length}
+          anyLineError={anyLineError}
+          whtBlockedCount={whtBlocked.length}
+        />
+        </div>
+      )}
+
       {phase === 'select' && (
         <SelectStep
           loading={detailQ.isLoading}
@@ -378,16 +390,6 @@ export function DisburseModal({ batchId, batchRef, onClose, resumeClientRequestI
           previewByItem={previewByItem}
           aggregate={aggregate}
           setAggregate={setAggregate}
-        />
-      )}
-
-      {(phase === 'select' || phase === 'confirm') && (
-        <TotalsPanel
-          preview={preview}
-          loading={!!request && !previewFresh}
-          nothingSelected={!selected.length}
-          anyLineError={anyLineError}
-          whtBlockedCount={whtBlocked.length}
         />
       )}
 
@@ -629,7 +631,7 @@ function TotalsPanel({
   whtBlockedCount: number
 }) {
   return (
-    <div className="mt-4 space-y-3">
+    <div className="space-y-3">
       {whtBlockedCount > 0 && (
         <div className="flex items-start gap-2 rounded-xl border border-red/40 bg-red/10 px-3 py-2.5 text-sm text-red">
           <XCircle size={16} className="mt-0.5 shrink-0" />
@@ -656,7 +658,7 @@ function TotalsPanel({
           )}
         </div>
         <div>
-          <MicroLabel>Ready to send now</MicroLabel>
+          <MicroLabel>Wallet balance (available)</MicroLabel>
           <p className="mt-1 text-lg font-semibold tabular-nums">{preview ? (preview.balanceUnknown ? 'Unavailable' : naira(preview.readyToSend)) : '—'}</p>
           {preview && preview.clearing > 0 && <p className="text-xs text-text-dim">{naira(preview.clearing)} clearing</p>}
         </div>
