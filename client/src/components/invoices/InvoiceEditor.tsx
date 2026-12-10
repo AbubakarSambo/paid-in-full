@@ -67,7 +67,7 @@ export function InvoiceEditor({
   const { data: settings } = useQuery({ queryKey: ['invoice-settings'], queryFn: invoiceSettingsApi.get, enabled: open })
   const { data: customersPage } = useQuery({
     queryKey: ['inv-customers', 'picker'],
-    queryFn: () => invCustomersApi.list({ status: 'active', limit: 100 }),
+    queryFn: () => invCustomersApi.listAll('active'),
     enabled: open,
   })
   const { data: productsPage } = useQuery({

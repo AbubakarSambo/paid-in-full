@@ -234,7 +234,7 @@ function UseTemplateDialog({
   const [customerId, setCustomerId] = useState('')
   const { data } = useQuery({
     queryKey: ['inv-customers', 'picker'],
-    queryFn: () => invCustomersApi.list({ status: 'active', limit: 100 }),
+    queryFn: () => invCustomersApi.listAll('active'),
     enabled: !!template,
   })
   const create = useMutation({

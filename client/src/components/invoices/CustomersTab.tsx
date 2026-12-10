@@ -159,7 +159,7 @@ function MergeDialog({ keep, onClose }: { keep: InvCustomer | null; onClose: () 
   const [mergeId, setMergeId] = useState('')
   const { data } = useQuery({
     queryKey: ['inv-customers', 'merge-picker'],
-    queryFn: () => invCustomersApi.list({ status: 'all', limit: 100 }),
+    queryFn: () => invCustomersApi.listAll('all'),
     enabled: !!keep,
   })
   const all = (data?.data ?? []).filter((c) => !c.mergedIntoId)

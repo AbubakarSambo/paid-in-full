@@ -117,6 +117,16 @@ export const recurrencesApi = {
 export const invCustomersApi = {
   list: (params: { search?: string; status?: 'active' | 'archived' | 'all'; page?: number; limit?: number }) =>
     d<Page<InvCustomer>>(api.get('/customers', { params })),
+  /** Every customer matching the status, fetched page by page (the API caps a page at 100). For pickers. */
+  listAll: async (status: 'active' | 'archived' | 'all'): Promise<Page<InvCustomer>> => {
+    const limit = 100
+    const first = await invCustomersApi.list({ status, page: 1, limit })
+    const data = [...first.data]
+    for (let page = 2; page <= first.meta.totalPages; page++) {
+      data.push(...(await invCustomersApi.list({ status, page, limit })).data)
+    }
+    return { data, meta: { ...first.meta, page: 1, limit: data.length, totalPages: 1 } }
+  },
   get: (id: string) => d<InvCustomer>(api.get(`/customers/${id}`)),
   create: (body: CustomerInput) => d<InvCustomer>(api.post('/customers', body)),
   update: (id: string, body: Partial<CustomerInput>) => d<InvCustomer>(api.patch(`/customers/${id}`, body)),
