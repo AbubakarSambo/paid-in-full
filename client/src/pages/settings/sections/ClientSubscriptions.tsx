@@ -186,7 +186,7 @@ function CreatePlanDialog({ open, onClose, onCreated }: { open: boolean; onClose
   const [f, setF] = useState({ customerId: '', planName: '', amount: '', interval: 'MONTHLY' as RecurrenceInterval, description: '', startDate: isoDay() })
   const { data } = useQuery({
     queryKey: ['inv-customers', 'picker'],
-    queryFn: () => invCustomersApi.list({ status: 'active', limit: 100 }),
+    queryFn: () => invCustomersApi.listAll('active'),
     enabled: open,
   })
   const create = useMutation({
