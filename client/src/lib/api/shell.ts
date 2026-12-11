@@ -48,7 +48,7 @@ export function apiError(err: unknown, fallback = 'Something went wrong. Try aga
 
 export const authApi = {
   login: (p: { email: string; password: string }) => data(api.post<Session>('/auth/login', p)),
-  register: (p: { name: string; workspaceName: string; email: string; password: string }) => data(api.post<Session>('/auth/register', p)),
+  register: (p: { name: string; workspaceName: string; email: string; password: string; hpCheck?: string }) => data(api.post<Session>('/auth/register', p)),
   google: (p: { idToken: string; workspaceName?: string }) => data(api.post<Session>('/auth/google', p)),
   forgotPassword: (email: string) => data(api.post<{ sent: boolean; message: string }>('/auth/forgot-password', { email })),
   resendConfirmation: (email: string) => data(api.post<{ sent: boolean; message: string }>('/auth/resend-confirmation', { email })),

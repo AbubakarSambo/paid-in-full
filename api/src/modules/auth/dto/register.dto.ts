@@ -27,4 +27,13 @@ export class RegisterDto {
   @IsOptional()
   @IsString()
   lastName?: string;
+
+  /**
+   * Honeypot. The sign-up form renders this field off-screen; people never fill it, form-filling
+   * bots usually do. Declared here only so the whitelist validation accepts it.
+   */
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  hpCheck?: string;
 }
