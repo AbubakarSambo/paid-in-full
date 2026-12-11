@@ -168,6 +168,12 @@ export class AuthService {
 
   /** Creates the workspace + its first user, who is ADMIN of it. Sends a confirmation email. */
   async register(dto: RegisterDto) {
+    if (dto.hpCheck) {
+      // Honeypot tripped: nothing is created and nothing is emailed. The message is deliberately the
+      // same shape as an ordinary failure so a bot learns nothing.
+      this.logger.warn(`Sign-up blocked by honeypot (${dto.email.trim().toLowerCase().split('@')[1] ?? 'no domain'})`);
+      throw new BadRequestException('We could not create your account. Please try again.');
+    }
     const email = dto.email.trim().toLowerCase();
     const existing = await this.findUserByEmail(email);
     if (existing) {
