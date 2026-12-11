@@ -27,6 +27,7 @@ export default function LoginPage() {
   const [mode, setModeRaw] = useState<Mode>(params.get('mode') === 'signup' ? 'signup' : 'signin')
   const [name, setName] = useState('')
   const [workspaceName, setWorkspaceName] = useState('')
+  const [hpCheck, setHpCheck] = useState('') // honeypot: real people never see or fill it
   const [email, setEmail] = useState(params.get('email') ?? '')
   const [password, setPassword] = useState('')
   const [error, setError] = useState<string | null>(null)
@@ -113,7 +114,7 @@ export default function LoginPage() {
     if (workspaceName.trim().length < 2) return setError('Workspace name must be at least 2 characters.')
     if (pendingGoogleToken && !password) return google.mutate({ idToken: pendingGoogleToken, workspaceName: workspaceName.trim() })
     if (password.length < 8) return setError('Password must be at least 8 characters.')
-    register.mutate({ name: name.trim(), workspaceName: workspaceName.trim(), email: em, password })
+    register.mutate({ name: name.trim(), workspaceName: workspaceName.trim(), email: em, password, hpCheck })
   }
 
   // Confirmation emails link to /login?verify=<token>.
@@ -159,6 +160,11 @@ export default function LoginPage() {
 
         {mode === 'signup' && (
           <>
+            {/* Honeypot: off-screen and skipped by keyboards, screen readers and autofill. */}
+            <div aria-hidden="true" style={{ position: 'absolute', left: '-10000px', width: 1, height: 1, overflow: 'hidden' }}>
+              <label htmlFor="hp-check">Leave this field empty</label>
+              <input id="hp-check" name="hp_check" type="text" tabIndex={-1} autoComplete="off" value={hpCheck} onChange={(e) => setHpCheck(e.target.value)} />
+            </div>
             <div className="space-y-2">
               <Label htmlFor="name">Your name</Label>
               <Input id="name" autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} placeholder="Ada Obi" />
