@@ -48,7 +48,7 @@ const empty = (): FormState => ({
   units: '1',
   unitName: '',
   unitAmount: '',
-  pnlPeriod: '',
+  pnlPeriod: todayISO().slice(0, 7),
   isUrgent: false,
   whtOverride: null,
 })

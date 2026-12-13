@@ -43,7 +43,7 @@ const newRow = (): GridRow => ({
   units: '1',
   unitName: '',
   unitAmount: '',
-  pnlPeriod: '',
+  pnlPeriod: todayISO().slice(0, 7),
   isUrgent: false,
 })
 const isBlank = (r: GridRow) => !r.vendorId && !r.description.trim() && !r.unitAmount

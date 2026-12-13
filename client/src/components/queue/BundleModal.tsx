@@ -55,7 +55,7 @@ export function BundleModal({
     coaTagName: null,
   })
   const [bu, setBu] = useState<{ costCenterId: string | null; locationId: string | null }>({ costCenterId: null, locationId: null })
-  const [pnl, setPnl] = useState('')
+  const [pnl, setPnl] = useState(todayISO().slice(0, 7))
   const [wht, setWht] = useState<number | null>(null)
   const [rows, setRows] = useState<Row[]>([newRow(), newRow()])
   const [dups, setDups] = useState<DuplicateMatch[] | null>(null)
@@ -67,7 +67,7 @@ export function BundleModal({
     setLabel('')
     setCat({ payCategoryId: null, coaTagId: null, coaTagName: null })
     setBu({ costCenterId: null, locationId: null })
-    setPnl('')
+    setPnl(todayISO().slice(0, 7))
     setWht(null)
     setFiles([])
     setRows(addMode ? [newRow()] : [newRow(), newRow()])

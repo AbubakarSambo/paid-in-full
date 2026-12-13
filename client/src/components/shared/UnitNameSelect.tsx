@@ -1,9 +1,9 @@
 import { Select } from '@/components/ui/select'
 
-/** Spec §5.2 unit list. */
+/** Spec §5.2 unit list, sorted alphabetically (case-insensitive). */
 export const UNIT_NAMES = [
-  'Pcs', 'Pack', 'Box', 'Carton', 'Bag', 'Sack', 'Bundle', 'Roll', 'Kg', 'g', 'Tonne', 'Litre', 'ml', 'Gallon', 'Sqm', 'Sqft',
-  'Metre', 'cm', 'Hour', 'Day', 'Week', 'Month', 'Year', 'Trip', 'Visit', 'Plate', 'Bottle', 'Lot', 'Unit',
+  'Bag', 'Bottle', 'Box', 'Bundle', 'Carton', 'cm', 'Day', 'g', 'Gallon', 'Hour', 'Kg', 'Litre', 'Lot', 'Metre', 'ml', 'Month',
+  'Pack', 'Pcs', 'Plate', 'Roll', 'Sack', 'Sqft', 'Sqm', 'Tonne', 'Trip', 'Unit', 'Visit', 'Week', 'Year',
 ]
 
 /** Unit name dropdown (spec list). Props: value, onChange(unit), disabled?, className?. Keeps an unknown current value selectable. */
