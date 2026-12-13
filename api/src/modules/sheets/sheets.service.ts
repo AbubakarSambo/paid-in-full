@@ -334,13 +334,23 @@ export class SheetsService {
     return res;
   }
 
-  /** Settings "Backfill missing batches" from a date (batch date ≥ from, not yet synced, not cancelled). */
+  /** Settings "Backfill missing batches" from a date (batch dated or paid on/after it, not yet synced, not cancelled). */
   async backfill(workspaceId: string, from: string, actor: AuditActor, resend = false) {
     await this.requireTarget(workspaceId, 'batches');
     const fromDate = new Date(`${from}T00:00:00.000Z`);
     if (Number.isNaN(fromDate.getTime())) throw new BadRequestException('from must be YYYY-MM-DD');
     const batches = await this.prisma.batch.findMany({
-      where: { workspaceId, date: { gte: fromDate }, ...(resend ? {} : { syncedToSheets: false }), payoutStatus: { not: 'CANCELLED' } },
+      where: {
+        workspaceId,
+        // By batch date OR by when a line was actually paid: a batch made earlier but paid after `from` belongs in the sheet.
+        OR: [
+          { date: { gte: fromDate } },
+          { items: { some: { paidAt: { gte: fromDate } } } },
+          { items: { some: { payouts: { some: { status: 'SUCCESS', createdAt: { gte: fromDate } } } } } },
+        ],
+        ...(resend ? {} : { syncedToSheets: false }),
+        payoutStatus: { not: 'CANCELLED' },
+      },
       select: { id: true },
     });
     if (batches.length === 0) return { ok: true, batches: 0, rows: 0, message: 'Nothing missing — every batch since that date is in the sheet' };

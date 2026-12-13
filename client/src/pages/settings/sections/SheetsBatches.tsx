@@ -128,7 +128,7 @@ export default function SheetsBatches() {
 
           <div className="border-t border-border pt-4">
             <h3 className="text-sm font-semibold">Backfill missing batches</h3>
-            <p className="mt-1 text-xs text-text-dim">Pushes every batch dated on or after this day that isn't in the sheet yet.</p>
+            <p className="mt-1 text-xs text-text-dim">Pushes every batch dated, or paid, on or after this day that isn't in the sheet yet.</p>
             <div className="mt-3 flex flex-wrap items-center gap-2">
               <Input type="date" value={from} onChange={(e) => setFrom(e.target.value)} className="h-9 w-[170px]" aria-label="Backfill from" />
               <label className="flex items-center gap-1.5 text-xs text-text-dim">
