@@ -5,7 +5,7 @@ import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { usePermissions } from '@/lib/permissions'
 import { apiErrorMessage } from '@/lib/api/batches'
-import { walletApi, walletKeys } from '@/lib/api/wallet'
+import { walletApi, walletKeys, ownWallet } from '@/lib/api/wallet'
 import { naira } from '@/components/batches/shared'
 import { HealthBadge } from '@/components/wallet/WalletBits'
 import { SectionCard, Stat } from '../SectionCard'
@@ -18,7 +18,7 @@ export default function WalletHealth() {
   const q = useQuery({ queryKey: walletKeys.summary, queryFn: walletApi.summary })
   const [busy, setBusy] = useState(false)
   const w = q.data
-  const onNuvion = w?.payoutProvider === 'nuvion'
+  const own = ownWallet(w?.payoutProvider)
 
   const reconcile = async () => {
     setBusy(true)
@@ -37,12 +37,12 @@ export default function WalletHealth() {
     <SectionCard
       title="Wallet Health"
       description={
-        onNuvion
-          ? 'Payments go out from the Nuvion wallet, and its balance is the limit.'
+        own
+          ? `Payments go out from the company's ${own.name} wallet, and its balance is the limit.`
           : 'Current balance = confirmed credits − completed and in-flight debits.'
       }
       actions={
-        canPay && !onNuvion && (
+        canPay && !own && (
           <Button variant="outline" size="sm" isLoading={busy} onClick={reconcile}>
             <RefreshCw size={13} /> Reconcile now
           </Button>
@@ -58,15 +58,15 @@ export default function WalletHealth() {
             <span className="text-sm text-text-dim">{w.health.message}</span>
           </div>
           {isSuperAdmin && <PayoutWalletSwitch />}
-          {onNuvion ? (
+          {own ? (
             <>
               <div className="grid grid-cols-2 gap-3">
                 <Stat label="Ready to send" value={w.providerBalance == null ? 'Unavailable' : naira(w.readyToSend)} />
-                <Stat label="Nuvion wallet" value={w.providerBalance == null ? 'Unavailable' : naira(w.providerBalance)} />
+                <Stat label={`${own.name} wallet`} value={w.providerBalance == null ? 'Unavailable' : naira(w.providerBalance)} />
               </div>
               {w.balance !== 0 && (
                 <p className="text-xs text-text-dim">
-                  {naira(w.balance)} is also held for this company in Monnify. Nuvion payments don't use it.
+                  {naira(w.balance)} is also held for this company by Paid in Full. Payments from your own wallet don't use it.
                 </p>
               )}
             </>

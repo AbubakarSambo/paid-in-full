@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import { ownWallet, fundingNote } from '@/lib/api/wallet'
 import { useNavigate } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
@@ -221,7 +222,7 @@ function WalletPill() {
   const navigate = useNavigate()
   const { data: wallet, isLoading } = useWalletSummary()
   const { data: sheets } = useSheetsStatus()
-  const unknown = wallet?.payoutProvider === 'nuvion' && wallet.providerBalance == null
+  const unknown = !!ownWallet(wallet?.payoutProvider) && wallet?.providerBalance == null
   const ready = wallet && !unknown ? num(wallet.readyToSend ?? wallet.balance) : null
   const syncLabel = sheets?.status ?? 'Not synced'
 
@@ -335,7 +336,7 @@ function TopUpDialog({ open, onClose }: { open: boolean; onClose: () => void }) 
     },
     onError: (e) => toast.error(apiError(e).message),
   })
-  const onNuvion = wallet?.payoutProvider === 'nuvion'
+  const own = ownWallet(wallet?.payoutProvider)
   const account =
     wallet?.account ??
     (ws?.monnifyReservedAccountNumber
@@ -343,13 +344,13 @@ function TopUpDialog({ open, onClose }: { open: boolean; onClose: () => void }) 
       : null)
 
   // Until the wallet loads we don't know which one pays, so no account is shown.
-  if (!wallet || onNuvion) {
+  if (!wallet || own) {
     return (
       <Modal isOpen={open} onClose={onClose} title="Top up your wallet">
         <div className="space-y-4">
           <p className="text-sm text-text-dim">
-            {onNuvion
-              ? 'Your payments go out from your Nuvion wallet. To add money, send a bank transfer to your Nuvion naira account. You can find the account number in Nuvion. Your balance here updates once Nuvion receives it.'
+            {own
+              ? `Your payments go out from your ${own.name} wallet. ${fundingNote(own)}`
               : isError
                 ? "Couldn't load your wallet. Refresh the page and try again."
                 : 'Loading your wallet…'}

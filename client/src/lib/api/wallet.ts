@@ -26,6 +26,16 @@ export const walletKeys = {
   providers: ['wallet', 'providers'] as const,
 }
 
+/** Set when the company pays from its own wallet: what to call it, and how to add money. Null on the shared one. */
+export function ownWallet(provider: PayoutProvider | undefined) {
+  if (provider === 'nuvion') return { name: 'Nuvion', account: 'Nuvion naira account' }
+  if (provider === 'monnify_own') return { name: 'Monnify', account: 'Monnify wallet account' }
+  return null
+}
+
+export const fundingNote = (own: { name: string; account: string }) =>
+  `To add money, send a bank transfer to your ${own.account}. You can find the account number in ${own.name}. Your balance here updates once ${own.name} receives it.`
+
 export const walletApi = {
   summary: () => data(api.get<WalletSummary>('/wallet')),
   balance: () => data(api.get<WalletBalance>('/wallet/balance')),
@@ -39,6 +49,8 @@ export const walletApi = {
   connectNuvion: (apiKey: string, accountId?: string) =>
     data(api.post<PayoutWallets & { warning: string | null }>('/wallet/nuvion-key', { apiKey, ...(accountId && { accountId }) })),
   disconnectNuvion: () => data(api.delete<PayoutWallets>('/wallet/nuvion-key')),
+  connectMonnify: (keys: { apiKey: string; secretKey: string; accountNumber: string }) => data(api.post<PayoutWallets>('/wallet/monnify-keys', keys)),
+  disconnectMonnify: () => data(api.delete<PayoutWallets>('/wallet/monnify-keys')),
 
   // Reserved account (admin)
   provision: (body: ProvisionAccountInput) => data(api.post<WalletAccountInfo>('/wallet/account/provision', body)),

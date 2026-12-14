@@ -2,7 +2,7 @@ import { Body, Controller, Delete, Get, Patch, Post, Query, Req } from '@nestjs/
 import { Request } from 'express';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Capability, CurrentUser, CurrentUserData, PaginationDto, RequireCapability } from '../../common';
-import { LinkReservedAccountDto, SetPayoutProviderDto, ConnectNuvionDto, ProvisionReservedAccountDto, RenameReservedAccountDto, TopUpDto, WalletLedgerQueryDto } from './dto';
+import { LinkReservedAccountDto, SetPayoutProviderDto, ConnectNuvionDto, ConnectMonnifyDto, ProvisionReservedAccountDto, RenameReservedAccountDto, TopUpDto, WalletLedgerQueryDto } from './dto';
 import { WalletService } from './wallet.service';
 
 @ApiTags('Wallet')
@@ -49,6 +49,19 @@ export class WalletController {
   @RequireCapability(Capability.SUPER_ADMIN)
   disconnectNuvion(@CurrentUser() user: CurrentUserData) {
     return this.walletService.disconnectNuvion(user.workspaceId, user);
+  }
+
+  @Post('monnify-keys')
+  @RequireCapability(Capability.SUPER_ADMIN)
+  @ApiOperation({ summary: "Super admin: save the keys of this company's own Monnify account" })
+  connectMonnify(@CurrentUser() user: CurrentUserData, @Body() dto: ConnectMonnifyDto) {
+    return this.walletService.connectMonnify(user.workspaceId, user, dto);
+  }
+
+  @Delete('monnify-keys')
+  @RequireCapability(Capability.SUPER_ADMIN)
+  disconnectMonnify(@CurrentUser() user: CurrentUserData) {
+    return this.walletService.disconnectMonnify(user.workspaceId, user);
   }
 
   @Get('ledger')

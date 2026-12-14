@@ -1,6 +1,7 @@
 import { Prisma } from '@prisma/client';
 
-export const PAYOUT_PROVIDERS = ['monnify', 'nuvion'] as const;
+/** `monnify` is the platform's shared wallet; `monnify_own` is a company's own Monnify account. */
+export const PAYOUT_PROVIDERS = ['monnify', 'nuvion', 'monnify_own'] as const;
 export type PayoutProvider = (typeof PAYOUT_PROVIDERS)[number];
 
 /** Deliberately not in the editable app-config keys: only a super admin may move a company's money. */
@@ -8,9 +9,12 @@ export const PAYOUT_PROVIDER_KEY = 'payment_provider';
 
 export const providerLabel = (p: string | null | undefined) => (p === 'nuvion' ? 'Nuvion' : 'Monnify');
 
+/** A company's own wallet: its balance is the only limit, and the in-app balance plays no part. */
+export const isOwnWallet = (p: PayoutProvider) => p !== 'monnify';
+
 export async function payoutProviderOf(db: Pick<Prisma.TransactionClient, 'appConfig'>, workspaceId: string): Promise<PayoutProvider> {
   const row = await db.appConfig.findUnique({ where: { workspaceId_key: { workspaceId, key: PAYOUT_PROVIDER_KEY } } });
-  return row?.value === 'nuvion' ? 'nuvion' : 'monnify';
+  return PAYOUT_PROVIDERS.find((p) => p === row?.value) ?? 'monnify';
 }
 
 /**

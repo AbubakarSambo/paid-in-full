@@ -1,9 +1,10 @@
 import { useState } from 'react'
+import type { PayoutProvider } from '@/types/wallet'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { Select } from '@/components/ui/select'
 import { cn } from '@/lib/utils'
 import { toNumber } from '@/lib/money'
-import { walletApi, walletKeys } from '@/lib/api/wallet'
+import { walletApi, walletKeys, ownWallet } from '@/lib/api/wallet'
 import { fmtDateTime, naira } from '@/components/batches/shared'
 import { Pager } from '@/components/wallet/WalletBits'
 import type { LedgerDirection, LedgerQuery, LedgerStatus, LedgerType } from '@/types/wallet'
@@ -94,7 +95,7 @@ export default function WalletLedger() {
                   <td className="whitespace-nowrap px-3 py-2 text-text-dim">{fmtDateTime(r.postedAt)}</td>
                   <td className="px-3 py-2">
                     {TYPES[r.type] ?? r.type}
-                    {r.provider === 'nuvion' && <span className="block text-[10px] text-text-muted">Nuvion</span>}
+                    {ownWallet(r.provider as PayoutProvider) && <span className="block text-[10px] text-text-muted">{r.provider === 'nuvion' ? 'Nuvion' : 'Own Monnify'}</span>}
                   </td>
                   <td className="px-3 py-2 text-text-dim">{r.actorName ?? (r.type === 'TOPUP' ? 'Bank transfer' : '—')}</td>
                   <td className="max-w-[240px] px-3 py-2">

@@ -216,6 +216,7 @@ enum PushPlatform {
 
 model Workspace {
   nuvionConnection NuvionConnection?
+  monnifyConnection MonnifyConnection?
   id       String  @id @default(uuid())
   name     String
   slug     String  @unique
@@ -1990,4 +1991,18 @@ model NuvionConnection {
   workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
 
   @@map("nuvion_connections")
+}
+
+/// A company's own Monnify account, used to pay its vendors instead of the platform wallet.
+model MonnifyConnection {
+  workspaceId         String   @id @map("workspace_id")
+  apiKeyEnc           String   @map("api_key_enc")
+  secretKeyEnc        String   @map("secret_key_enc")
+  sourceAccountNumber String   @unique @map("source_account_number")
+  updatedById         String?  @map("updated_by_id")
+  updatedAt           DateTime @updatedAt @map("updated_at")
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@map("monnify_connections")
 }
