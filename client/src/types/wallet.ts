@@ -1,6 +1,7 @@
 // Wallet types. Mirrors api/src/modules/wallet (GET /wallet, /wallet/ledger, /wallet/topups …).
 
-export type PayoutProvider = 'monnify' | 'nuvion'
+/** `monnify` is the platform's shared wallet; `monnify_own` is a company's own Monnify account. */
+export type PayoutProvider = 'monnify' | 'nuvion' | 'monnify_own'
 
 export interface PayoutWallets {
   company: string
@@ -14,6 +15,13 @@ export interface PayoutWallets {
     ownKey: boolean
     accountEnding: string | null
     updates: 'on' | 'paused' | 'off'
+  }
+  monnify_own: {
+    available: number | null
+    reason: string | null
+    configured: boolean
+    accountNumber: string | null
+    webhookPath: string
   }
 }
 
@@ -31,7 +39,7 @@ export interface WalletBalance {
   inFlightDebits: number
   /** The wallet this company's payments go out from. */
   payoutProvider?: PayoutProvider
-  /** Nuvion wallet balance; null when unknown or when paying from Monnify. */
+  /** Balance of the company's own wallet; null when unknown or when paying from the shared one. */
   providerBalance?: number | null
 }
 

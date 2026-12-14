@@ -5,6 +5,7 @@ import { createHash, createHmac, timingSafeEqual } from 'crypto';
 import { PrismaService } from '../prisma/prisma.service';
 import { runMonnifyCollectionHooks } from '../invoices/collection-hook';
 import { WalletService } from '../wallet/wallet.service';
+import { decryptSecret, encryptSecret } from '../../common/encryption';
 import { PayoutLedgerService } from '../wallet/payout-ledger.service';
 import {
   CreateReservedAccountParams,
@@ -114,6 +115,16 @@ interface CachedToken {
   expiresAt: number;
 }
 
+/** Credentials of one company's own Monnify account. */
+export interface MonnifyAccount {
+  apiKey: string;
+  secretKey: string;
+  sourceAccountNumber: string;
+}
+
+const DEV_ENCRYPTION_KEY = 'dev-only-insecure-key-change-me';
+const OWN_NOT_SET_UP = "This company's Monnify keys are not saved. Nothing was sent.";
+
 @Injectable()
 export class MonnifyService {
   private readonly logger = new Logger(MonnifyService.name);
@@ -126,9 +137,8 @@ export class MonnifyService {
   /** Platform Monnify wallet that funds disbursements (MONNIFY_SOURCE_ACCOUNT_NUMBER). */
   private readonly sourceAccountNumber?: string;
 
-  // Single platform-level credential (see configuration.ts's monnifyConfig comment) — one cached
-  // token shared across every workspace's outbound calls, not per-workspace.
-  private cachedToken: CachedToken | null = null;
+  /** One token per set of credentials: the platform's under "", a company's under its key pair. */
+  private readonly tokens = new Map<string, CachedToken>();
 
   constructor(
     private readonly configService: ConfigService,
@@ -219,30 +229,32 @@ export class MonnifyService {
    * "unconfirmed, needs real-sandbox verification" spirit as moniepoint.service.ts's auth
    * comments, since this hasn't been run against a live Monnify contract from here.
    */
-  private async getAccessToken(): Promise<string> {
+  private async getAccessToken(account?: MonnifyAccount): Promise<string> {
     if (this.isMockMode) return 'mock-access-token';
 
-    if (this.cachedToken && this.cachedToken.expiresAt - TOKEN_REFRESH_BUFFER_MS > Date.now()) {
-      return this.cachedToken.accessToken;
-    }
+    const cacheKey = account ? createHash('sha256').update(`${account.apiKey}:${account.secretKey}`).digest('hex') : '';
+    const cached = this.tokens.get(cacheKey);
+    if (cached && cached.expiresAt - TOKEN_REFRESH_BUFFER_MS > Date.now()) return cached.accessToken;
 
-    if (!this.apiKey || !this.secretKey) {
+    const apiKey = account ? account.apiKey : this.apiKey;
+    const secretKey = account ? account.secretKey : this.secretKey;
+    if (!apiKey || !secretKey) {
       throw new BadRequestException('Monnify API credentials are not configured');
     }
 
-    const basic = Buffer.from(`${this.apiKey}:${this.secretKey}`).toString('base64');
+    const basic = Buffer.from(`${apiKey}:${secretKey}`).toString('base64');
     const result = await this.rawRequest<{
       requestSuccessful: boolean;
       responseBody: { accessToken: string; expiresIn: number };
     }>('/api/v1/auth/login', 'POST', undefined, { Authorization: `Basic ${basic}` });
 
     const { accessToken, expiresIn } = result.responseBody;
-    this.cachedToken = { accessToken, expiresAt: Date.now() + expiresIn * 1000 };
+    this.tokens.set(cacheKey, { accessToken, expiresAt: Date.now() + expiresIn * 1000 });
     return accessToken;
   }
 
-  private async authedRequest<T>(path: string, method: 'GET' | 'POST', body?: unknown): Promise<T> {
-    const token = await this.getAccessToken();
+  private async authedRequest<T>(path: string, method: 'GET' | 'POST', body?: unknown, account?: MonnifyAccount): Promise<T> {
+    const token = await this.getAccessToken(account);
     return this.rawRequest<T>(path, method, body, { Authorization: `Bearer ${token}` });
   }
 
@@ -286,7 +298,7 @@ export class MonnifyService {
    * Throws MonnifyRequestError; callers use classifyTransferError() to tell "definitely not
    * sent" from "outcome unknown".
    */
-  async initiateSingleTransfer(params: InitiateSingleTransferParams): Promise<InitiateSingleTransferResult> {
+  async initiateSingleTransfer(params: InitiateSingleTransferParams, account?: MonnifyAccount): Promise<InitiateSingleTransferResult> {
     if (this.isMockMode) {
       // Deterministic mock: accounts ending in 0000 are declined, everything else succeeds
       // (asynchronously, via the simulated webhook unless MONNIFY_MOCK_AUTO_COMPLETE=false).
@@ -318,8 +330,9 @@ export class MonnifyService {
       destinationAccountNumber: params.destinationAccountNumber,
       destinationAccountName: params.destinationAccountName,
       currency: 'NGN',
-      sourceAccountNumber: params.sourceAccountNumber ?? this.sourceAccountNumber,
-    });
+      // A company's transfer always leaves its own wallet.
+      sourceAccountNumber: account ? account.sourceAccountNumber : params.sourceAccountNumber ?? this.sourceAccountNumber,
+    }, account);
 
     return {
       reference: result.responseBody.reference ?? params.reference,
@@ -340,7 +353,7 @@ export class MonnifyService {
    * Mock mode answers from the in-process registry: sent references resolve to their
    * deterministic outcome, unknown references are NOT_FOUND.
    */
-  async getTransferStatus(reference: string): Promise<TransferStatusResult> {
+  async getTransferStatus(reference: string, account?: MonnifyAccount): Promise<TransferStatusResult> {
     if (this.isMockMode) {
       const t = MOCK_TRANSFERS.get(reference);
       if (!t) return { status: 'NOT_FOUND', message: 'Mock: no transfer with this reference' };
@@ -349,7 +362,7 @@ export class MonnifyService {
     try {
       const result = await this.authedRequest<{
         responseBody: { status: string; reference: string; amount?: number; responseMessage?: string };
-      }>(`/api/v2/disbursements/single/summary?reference=${encodeURIComponent(reference)}`, 'GET');
+      }>(`/api/v2/disbursements/single/summary?reference=${encodeURIComponent(reference)}`, 'GET', undefined, account);
       return {
         status: mapTransferStatus(result.responseBody?.status),
         message: transferMessage(result.responseBody),
@@ -497,13 +510,16 @@ export class MonnifyService {
    * Live balance of the Monnify disbursement wallet (GET /api/v2/disbursements/wallet-balance).
    * `available: null` means "unknown" (unreachable / not configured), never zero.
    */
-  async getWalletBalance(): Promise<{ available: number | null; reason: string | null }> {
+  async getWalletBalance(account?: MonnifyAccount): Promise<{ available: number | null; reason: string | null }> {
     if (this.isMockMode) return { available: null, reason: null };
-    if (!this.sourceAccountNumber) return { available: null, reason: 'MONNIFY_SOURCE_ACCOUNT_NUMBER is not set' };
+    const source = account ? account.sourceAccountNumber : this.sourceAccountNumber;
+    if (!source) return { available: null, reason: 'MONNIFY_SOURCE_ACCOUNT_NUMBER is not set' };
     try {
       const res = await this.authedRequest<{ responseBody?: { availableBalance?: number | string; walletBalance?: number | string } }>(
-        `/api/v2/disbursements/wallet-balance?accountNumber=${encodeURIComponent(this.sourceAccountNumber)}`,
+        `/api/v2/disbursements/wallet-balance?accountNumber=${encodeURIComponent(source)}`,
         'GET',
+        undefined,
+        account,
       );
       const n = Number(res.responseBody?.availableBalance ?? res.responseBody?.walletBalance);
       return Number.isFinite(n) ? { available: n, reason: null } : { available: null, reason: 'Monnify returned no wallet balance' };
@@ -640,6 +656,97 @@ export class MonnifyService {
     });
 
     return { reference: result.responseBody.transactionReference, checkoutUrl: result.responseBody.checkoutUrl };
+  }
+
+  // ─── A company's own Monnify account ──────────────────────────────────────
+
+  private get encryptionKey(): string {
+    return this.configService.get<string>('monnify.encryptionKey') || DEV_ENCRYPTION_KEY;
+  }
+
+  encrypt(secret: string): string {
+    if (process.env.NODE_ENV === 'production' && this.encryptionKey === DEV_ENCRYPTION_KEY) {
+      throw new BadRequestException('Keys cannot be stored: MONNIFY_ENCRYPTION_KEY is not set on the server');
+    }
+    return encryptSecret(secret, this.encryptionKey);
+  }
+
+  /** Whether these are the platform's own key or wallet, which no company may claim. */
+  isPlatformAccount(apiKey: string, sourceAccountNumber: string): boolean {
+    return apiKey === this.apiKey || sourceAccountNumber === this.sourceAccountNumber;
+  }
+
+  /** Never falls back to the platform's credentials: a company without keys has no account. */
+  async companyAccount(workspaceId: string): Promise<MonnifyAccount | null> {
+    const own = await this.prisma.monnifyConnection.findUnique({ where: { workspaceId } });
+    return own
+      ? {
+          apiKey: decryptSecret(own.apiKeyEnc, this.encryptionKey),
+          secretKey: decryptSecret(own.secretKeyEnc, this.encryptionKey),
+          sourceAccountNumber: own.sourceAccountNumber,
+        }
+      : null;
+  }
+
+  async companyWalletBalance(workspaceId: string) {
+    const account = await this.companyAccount(workspaceId);
+    return account ? this.getWalletBalance(account) : { available: null, reason: OWN_NOT_SET_UP };
+  }
+
+  async companyTransfer(workspaceId: string, params: InitiateSingleTransferParams) {
+    const account = await this.companyAccount(workspaceId);
+    // 422 reads as "refused, nothing sent".
+    if (!account) throw new MonnifyRequestError(OWN_NOT_SET_UP, 422);
+    return this.initiateSingleTransfer(params, account);
+  }
+
+  async companyTransferStatus(workspaceId: string, reference: string): Promise<TransferStatusResult> {
+    const account = await this.companyAccount(workspaceId);
+    // Unknown, never NOT_FOUND: the leg must stay locked.
+    if (!account) throw new MonnifyRequestError("This company's Monnify keys are not saved", 0);
+    return this.getTransferStatus(reference, account);
+  }
+
+  /**
+   * Payment events from a company's own account. The company holds the signing secret, so an event
+   * may only touch its own payments, and the outcome is always read back from Monnify.
+   */
+  async processCompanyWebhook(workspaceId: string, rawBody: string, signature: string | undefined): Promise<{ received: boolean; handled?: string }> {
+    const account = await this.companyAccount(workspaceId);
+    if (!account || !signature) throw new UnauthorizedException('Invalid webhook signature');
+    const expected = Buffer.from(createHmac('sha512', account.secretKey).update(rawBody).digest('hex'));
+    const received = Buffer.from(signature);
+    if (expected.length !== received.length || !timingSafeEqual(expected, received)) throw new UnauthorizedException('Invalid webhook signature');
+
+    let parsed: any;
+    try {
+      parsed = JSON.parse(rawBody);
+    } catch {
+      throw new BadRequestException('Invalid JSON payload');
+    }
+    // Money arriving in their wallet needs no record: its balance is read live.
+    if (!String(parsed?.eventType ?? '').toUpperCase().includes('DISBURSEMENT')) return { received: true };
+    const data = parsed?.eventData ?? parsed?.data ?? {};
+    const reference: unknown = data.reference ?? data.transactionReference;
+    if (typeof reference !== 'string' || !reference) return { received: true };
+
+    const leg = await this.prisma.batchItemPayout.findFirst({
+      where: { workspaceId, provider: 'monnify_own', OR: [{ transferReference: reference }, { reference }] },
+      select: { transferReference: true, reference: true },
+    });
+    if (!leg) return { received: true, handled: 'UNKNOWN_REFERENCE' };
+    const transferReference = leg.transferReference ?? leg.reference;
+
+    const check = await this.getTransferStatus(transferReference, account).catch((e) => {
+      throw new ServiceUnavailableException(`Could not verify transfer with Monnify: ${(e as Error).message}`);
+    });
+    if (check.status !== 'SUCCESS' && check.status !== 'FAILED' && check.status !== 'REVERSED') return { received: true };
+    await this.payoutLedger.applyTransferOutcome(transferReference, check.status, {
+      message: check.message ?? transferMessage(data),
+      confirmed: true,
+      source: 'webhook',
+    });
+    return { received: true, handled: 'DISBURSEMENT' };
   }
 
   /**

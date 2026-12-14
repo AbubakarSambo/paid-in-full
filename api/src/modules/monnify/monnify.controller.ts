@@ -1,5 +1,6 @@
-import { Controller, Headers, Logger, Post, Req } from '@nestjs/common';
+import { Controller, Headers, HttpCode, Logger, Param, Post, Req } from '@nestjs/common';
 import { ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
+import { SkipThrottle } from '@nestjs/throttler';
 import { Request } from 'express';
 import { Public } from '../../common';
 import { MonnifyService } from './monnify.service';
@@ -23,5 +24,15 @@ export class MonnifyController {
     const rawBody = (req as any).rawBody?.toString() || JSON.stringify(req.body ?? {});
     this.logger.log('Received Monnify webhook');
     return this.monnifyService.processWebhook(rawBody, signature);
+  }
+
+  // A large batch sends many events at once.
+  @Post('webhook/:workspaceId')
+  @Public()
+  @SkipThrottle({ global: true })
+  @HttpCode(200)
+  @ApiOperation({ summary: "Payment events from a company's own Monnify account (HMAC-SHA512 signature required)" })
+  handleCompanyWebhook(@Param('workspaceId') workspaceId: string, @Headers('monnify-signature') signature: string | undefined, @Req() req: Request) {
+    return this.monnifyService.processCompanyWebhook(workspaceId, (req as any).rawBody?.toString() ?? '', signature);
   }
 }

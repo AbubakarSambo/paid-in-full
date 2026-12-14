@@ -6,6 +6,21 @@ export class SetPayoutProviderDto {
   provider: PayoutProvider;
 }
 
+export class ConnectMonnifyDto {
+  @IsString()
+  @Length(8, 200)
+  @Matches(/^\s*[!-~]+\s*$/, { message: 'That does not look like an API key. Copy it again, with nothing else around it.' })
+  apiKey: string;
+
+  @IsString()
+  @Length(8, 200)
+  @Matches(/^\s*[!-~]+\s*$/, { message: 'That does not look like a secret key. Copy it again, with nothing else around it.' })
+  secretKey: string;
+
+  @Matches(/^\s*\d{10}\s*$/, { message: 'The wallet account number must be 10 digits' })
+  accountNumber: string;
+}
+
 export class ConnectNuvionDto {
   @IsString()
   @Length(8, 500)

@@ -203,6 +203,9 @@ export interface WalletAccount {
 }
 
 export interface WalletSummary extends WalletBalance {
+  /** The wallet this company's payments go out from. */
+  payoutProvider?: import('./wallet').PayoutProvider
+  providerBalance?: number | null
   health?: { status: string; label: string; message: string; needed: number }
   inflows24h?: { amount: number; count: number }
   account?: WalletAccount | null
