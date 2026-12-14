@@ -170,8 +170,8 @@ export interface DisbursePreviewLine {
 export interface DisbursePreview {
   batchId: string
   batchRef: string
-  provider: 'monnify' | 'nuvion'
-  /** Nuvion's balance could not be read, so nothing can be sent. */
+  provider: 'monnify' | 'nuvion' | 'monnify_own'
+  /** The company's own wallet could not be read, so nothing can be sent. */
   balanceUnknown: boolean
   lines: DisbursePreviewLine[]
   total: number

@@ -9,7 +9,7 @@ import { AUDIT_ACTIONS, CurrentUserData, runIdempotent } from '../../common';
 import { MonnifyService, classifyTransferError } from '../monnify/monnify.service';
 import { WalletService, lockWallet } from '../wallet/wallet.service';
 import { NuvionService, classifyNuvionError } from '../nuvion/nuvion.service';
-import { PayoutProvider, nuvionTakenMessage, otherNuvionCompanies, payoutProviderOf, providerLabel } from '../nuvion/payout-provider';
+import { PayoutProvider, isOwnWallet, nuvionTakenMessage, otherNuvionCompanies, payoutProviderOf, providerLabel } from '../nuvion/payout-provider';
 import { PayoutLedgerService } from '../wallet/payout-ledger.service';
 import {
   NOT_FOUND_GRACE_MS,
@@ -127,13 +127,14 @@ class ShortfallError extends BadRequestException {
 }
 
 const walletShortMessage = (total: number, sendable: number, provider: PayoutProvider) =>
-  `The ${provider === 'nuvion' ? 'Nuvion' : 'payout'} wallet can cover ${formatNaira(sendable)} right now, but this payment needs ${formatNaira(total)} plus transfer charges. ` +
-  (provider === 'nuvion'
-    ? 'Add money to the Nuvion account or pay fewer lines.'
+  `The ${isOwnWallet(provider) ? providerLabel(provider) : 'payout'} wallet can cover ${formatNaira(sendable)} right now, but this payment needs ${formatNaira(total)} plus transfer charges. ` +
+  (isOwnWallet(provider)
+    ? `Add money to the ${providerLabel(provider)} account or pay fewer lines.`
     : 'Recent top-ups can take a while to clear. Try again later or pay fewer lines.');
 
 const NUVION_NOT_SET_UP = 'Nuvion is not set up on the server yet, so this company cannot pay. Nothing was sent.';
 const NUVION_UNREADABLE = "Nuvion's balance can't be read right now, so nothing can be sent. Try again shortly.";
+const OWN_MONNIFY_UNREADABLE = "The company's Monnify balance can't be read right now, so nothing can be sent. Try again shortly.";
 
 /**
  * Spec §5.3 "Disburse to Vendors" + §8 money movement.
@@ -179,10 +180,11 @@ export class DisbursementService {
       this.wallet.payoutWalletBalance(workspaceId, provider),
     ]);
     const evaluation = this.evaluate(batch.items, dto, whtAccount, false, provider);
-    // Nuvion payments are limited by the Nuvion wallet alone; the in-app balance is money held in Monnify.
-    const onNuvion = provider === 'nuvion';
-    const balanceUnknown = onNuvion && live.available === null && !!live.reason;
-    if (onNuvion) {
+    // A company's own wallet is the only limit on what it pays; the in-app balance is money the platform holds.
+    const own = isOwnWallet(provider);
+    const balanceUnknown = own && live.available === null && !!live.reason;
+    if (balanceUnknown && provider === 'monnify_own') evaluation.errors.push(OWN_MONNIFY_UNREADABLE);
+    if (provider === 'nuvion') {
       const others = await otherNuvionCompanies(this.prisma, workspaceId, await this.nuvion.sharedAccountId());
       if (others.length) evaluation.errors.push(nuvionTakenMessage(others));
       if (!(await this.nuvion.configured(workspaceId))) evaluation.errors.push(NUVION_NOT_SET_UP);
@@ -192,12 +194,12 @@ export class DisbursementService {
       live.available === null
         ? null
         : payoutWalletCover(evaluation.total, evaluation.transferCount, live.available, await this.wallet.reservedInFlight(this.prisma, workspaceId, provider));
-    const readyToSend = onNuvion
+    const readyToSend = own
       ? (cover?.sendable ?? (balanceUnknown ? 0 : evaluation.total))
       : cover
         ? Math.min(balance.readyToSend, cover.sendable)
         : balance.readyToSend;
-    const ledgerShort = !onNuvion && evaluation.total > balance.readyToSend;
+    const ledgerShort = !own && evaluation.total > balance.readyToSend;
     const walletShort = !ledgerShort && !!cover && !cover.covered;
     const shortBy = ledgerShort || walletShort ? round2(evaluation.total - readyToSend) : 0;
     return {
@@ -210,7 +212,7 @@ export class DisbursementService {
       transfers: evaluation.transferCount,
       whtAccountConfigured: !!whtAccount,
       readyToSend,
-      clearing: onNuvion ? 0 : balance.clearing,
+      clearing: own ? 0 : balance.clearing,
       balanceUnknown,
       shortBy,
       walletShort,
@@ -259,7 +261,7 @@ export class DisbursementService {
         continue;
       }
       // Only Monnify refuses quick repeats.
-      const wait = provider === 'monnify' ? repeatCooldownMinutes(item.payouts.filter((p) => p.provider !== 'nuvion')) : 0;
+      const wait = provider !== 'nuvion' ? repeatCooldownMinutes(item.payouts.filter((p) => p.provider !== 'nuvion')) : 0;
       if (wait > 0) {
         const reason = `An attempt just failed and Monnify blocks quick repeats: try again in about ${wait} minute${wait === 1 ? '' : 's'}`;
         lines.push({ itemId: item.id, vendorName: item.vendorName, outstanding, amount: 0, vendorLeg: 0, whtLeg: 0, status: 'BLOCKED', message: reason });
@@ -353,9 +355,10 @@ export class DisbursementService {
     if ((await payoutProviderOf(tx, workspaceId)) !== provider) {
       throw new BadRequestException('The payout wallet was just switched. Nothing was sent: review the payment and try again.');
     }
-    const onNuvion = provider === 'nuvion';
+    const own = isOwnWallet(provider);
     const liveBalance = live.available;
-    if (onNuvion) {
+    if (provider === 'monnify_own' && liveBalance === null && live.reason) throw new BadRequestException(OWN_MONNIFY_UNREADABLE);
+    if (provider === 'nuvion') {
       if (!(await this.nuvion.configured(workspaceId))) throw new BadRequestException(NUVION_NOT_SET_UP);
       const others = await otherNuvionCompanies(tx, workspaceId, sharedAccountId);
       if (others.length) throw new BadRequestException(`Nothing was sent. ${nuvionTakenMessage(others)}`);
@@ -378,7 +381,7 @@ export class DisbursementService {
     }
 
     const balance = await this.wallet.computeBalance(tx, workspaceId);
-    if (!onNuvion && evaluation.total > balance.readyToSend) {
+    if (!own && evaluation.total > balance.readyToSend) {
       throw new ShortfallError(evaluation.total, balance.readyToSend, balance.clearing);
     }
 
@@ -388,11 +391,11 @@ export class DisbursementService {
       await tx.$queryRaw`SELECT 1 AS ok FROM pg_advisory_xact_lock(hashtext('payout-wallet'))`;
       const cover = payoutWalletCover(evaluation.total, evaluation.transferCount, liveBalance, await this.wallet.reservedInFlight(tx, workspaceId, provider));
       if (!cover.covered) {
-        const sendable = onNuvion ? cover.sendable : Math.min(balance.readyToSend, cover.sendable);
+        const sendable = own ? cover.sendable : Math.min(balance.readyToSend, cover.sendable);
         throw new ShortfallError(
-          onNuvion ? cover.needed : Math.min(cover.needed, balance.readyToSend),
+          own ? cover.needed : Math.min(cover.needed, balance.readyToSend),
           sendable,
-          onNuvion ? 0 : balance.clearing,
+          own ? 0 : balance.clearing,
           `Nothing was sent. ${walletShortMessage(evaluation.total, sendable, provider)}`,
         );
       }
@@ -506,7 +509,7 @@ export class DisbursementService {
     await this.ledger.recomputeBatch(tx, batchId);
     await tx.payoutFundingWait.updateMany({
       where: { workspaceId, batchId, status: 'WAITING' },
-      data: { status: 'FUNDED', availableAmount: onNuvion ? (liveBalance ?? 0) : balance.readyToSend, resolvedAt: now },
+      data: { status: 'FUNDED', availableAmount: own ? (liveBalance ?? 0) : balance.readyToSend, resolvedAt: now },
     });
 
     await this.audit.recordTx(tx, workspaceId, user, AUDIT_ACTIONS.BATCH_DISBURSE_INITIATED, batch.batchRef, {
@@ -540,7 +543,8 @@ export class DisbursementService {
   }
 
   private transferStatus(workspaceId: string, provider: string, reference: string) {
-    return provider === 'nuvion' ? this.nuvion.getTransferStatus(workspaceId, reference) : this.monnify.getTransferStatus(reference);
+    if (provider === 'nuvion') return this.nuvion.getTransferStatus(workspaceId, reference);
+    return provider === 'monnify_own' ? this.monnify.companyTransferStatus(workspaceId, reference) : this.monnify.getTransferStatus(reference);
   }
 
   private submitTransfer(workspaceId: string, provider: PayoutProvider, t: PlannedTransfer) {
@@ -553,6 +557,7 @@ export class DisbursementService {
       destinationAccountName: t.destinationAccountName,
     };
     if (provider === 'monnify') return this.monnify.initiateSingleTransfer(params);
+    if (provider === 'monnify_own') return this.monnify.companyTransfer(workspaceId, params);
     return this.nuvion.initiateSingleTransfer({
       ...params,
       workspaceId,

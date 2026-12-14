@@ -5,7 +5,7 @@ import { AuditLogService, AuditActor } from '../platform/audit-log.service';
 import { AUDIT_ACTIONS, CurrentUserData, paginate, PaginationDto, runIdempotent } from '../../common';
 import { MonnifyRequestError, MonnifyService } from '../monnify/monnify.service';
 import { NuvionService } from '../nuvion/nuvion.service';
-import { PAYOUT_PROVIDER_KEY, PayoutProvider, nuvionTakenMessage, otherNuvionCompanies, payoutProviderOf } from '../nuvion/payout-provider';
+import { PAYOUT_PROVIDER_KEY, PayoutProvider, isOwnWallet, nuvionTakenMessage, otherNuvionCompanies, payoutProviderOf, providerLabel } from '../nuvion/payout-provider';
 import { readSettlement } from './settlement-status';
 import { NotificationsService } from '../notifications/notifications.service';
 import { LinkReservedAccountDto, ProvisionReservedAccountDto, RenameReservedAccountDto, TopUpDto, WalletLedgerQueryDto } from './dto';
@@ -90,17 +90,18 @@ export class WalletService {
     return this.computeBalance(this.prisma, workspaceId);
   }
 
-  /** Money already promised to transfers still in flight from one wallet: Monnify's is shared by every workspace, a Nuvion one is not. */
+  /** Money already promised to transfers still in flight from one wallet: the platform's is shared by every workspace, a company's own is not. */
   async reservedInFlight(db: Db, workspaceId: string, provider: PayoutProvider = 'monnify') {
     const sum = await db.batchItemPayout.aggregate({
-      where: { provider, ...(provider === 'nuvion' && { workspaceId }), status: { in: ['PENDING', 'PROCESSING'] }, createdAt: { gte: new Date(Date.now() - RESERVED_WINDOW_MS) } },
+      where: { provider, ...(isOwnWallet(provider) && { workspaceId }), status: { in: ['PENDING', 'PROCESSING'] }, createdAt: { gte: new Date(Date.now() - RESERVED_WINDOW_MS) } },
       _sum: { amount: true },
     });
     return toNum(sum._sum.amount);
   }
 
   payoutWalletBalance(workspaceId: string, provider: PayoutProvider) {
-    return provider === 'nuvion' ? this.nuvion.getWalletBalance(workspaceId) : this.monnifyService.getWalletBalance();
+    if (provider === 'nuvion') return this.nuvion.getWalletBalance(workspaceId);
+    return provider === 'monnify_own' ? this.monnifyService.companyWalletBalance(workspaceId) : this.monnifyService.getWalletBalance();
   }
 
   private readonly liveDisplay = new Map<string, { at: number; value: Promise<{ available: number | null }> }>();
@@ -111,18 +112,19 @@ export class WalletService {
    */
   async getDisplayBalance(workspaceId: string) {
     const payoutProvider = await payoutProviderOf(this.prisma, workspaceId);
-    const walletKey = payoutProvider === 'nuvion' ? `nuvion:${workspaceId}` : payoutProvider;
+    const own = isOwnWallet(payoutProvider);
+    const walletKey = own ? `${payoutProvider}:${workspaceId}` : payoutProvider;
     let cached = this.liveDisplay.get(walletKey);
     if (!cached || Date.now() - cached.at >= LIVE_DISPLAY_TTL_MS) {
       cached = { at: Date.now(), value: this.payoutWalletBalance(workspaceId, payoutProvider) };
       this.liveDisplay.set(walletKey, cached);
     }
     const [balance, live] = await Promise.all([this.computeBalance(this.prisma, workspaceId), cached.value]);
-    // The Nuvion wallet belongs to the one company using it, so its members see it; the shared Monnify wallet stays hidden.
-    const shown = { ...balance, payoutProvider, providerBalance: payoutProvider === 'nuvion' ? live.available : null };
-    if (payoutProvider === 'nuvion') {
-      // What can be sent is what Nuvion holds. `balance` stays the money held for the company in Monnify.
-      const readyToSend = live.available === null ? 0 : Math.max(0, round2(live.available - (await this.reservedInFlight(this.prisma, workspaceId, 'nuvion'))));
+    // A company's own wallet is its members' to see; the shared platform wallet stays hidden.
+    const shown = { ...balance, payoutProvider, providerBalance: own ? live.available : null };
+    if (own) {
+      // What can be sent is what that wallet holds. `balance` stays the money held for the company by the platform.
+      const readyToSend = live.available === null ? 0 : Math.max(0, round2(live.available - (await this.reservedInFlight(this.prisma, workspaceId, payoutProvider))));
       return { ...shown, readyToSend, clearing: 0, awaitingWallet: 0 };
     }
     if (live.available === null) return { ...shown, awaitingWallet: 0 };
@@ -144,13 +146,66 @@ export class WalletService {
       this.nuvion.sharedAccountId(),
       this.nuvion.webhookState(workspaceId),
     ]);
+    const [ownMonnify, connection] = await Promise.all([
+      this.monnifyService.companyWalletBalance(workspaceId),
+      this.prisma.monnifyConnection.findUnique({ where: { workspaceId }, select: { sourceAccountNumber: true } }),
+    ]);
     const usedBy = await otherNuvionCompanies(this.prisma, workspaceId, sharedAccountId);
     return {
       company: workspace.name,
       active,
       monnify,
       nuvion: { ...nuvion, configured, usedBy, ownKey: !!own, accountEnding: own?.accountId.slice(-6) ?? null, updates },
+      monnify_own: {
+        ...(connection ? ownMonnify : { available: null, reason: null }),
+        configured: !!connection,
+        accountNumber: connection?.sourceAccountNumber ?? null,
+        webhookPath: `/api/v1/monnify/webhook/${workspaceId}`,
+      },
     };
+  }
+
+  /** Stores the keys of a company's own Monnify account, once they are shown to read its wallet. */
+  async connectMonnify(workspaceId: string, actor: CurrentUserData, dto: { apiKey: string; secretKey: string; accountNumber: string }) {
+    const account = { apiKey: dto.apiKey.trim(), secretKey: dto.secretKey.trim(), sourceAccountNumber: dto.accountNumber.trim() };
+    if (this.monnifyService.isPlatformAccount(account.apiKey, account.sourceAccountNumber)) {
+      throw new BadRequestException("Those are Paid in Full's own details. Enter the company's Monnify keys and wallet account number.");
+    }
+    const data = {
+      apiKeyEnc: this.monnifyService.encrypt(account.apiKey),
+      secretKeyEnc: this.monnifyService.encrypt(account.secretKey),
+      sourceAccountNumber: account.sourceAccountNumber,
+      updatedById: actor.id,
+    };
+    const check = await this.monnifyService.getWalletBalance(account);
+    if (check.reason) throw new BadRequestException(`Monnify would not show this wallet, so nothing was saved: ${check.reason}`);
+
+    await this.prisma.$transaction(async (tx) => {
+      await lockWallet(tx, workspaceId);
+      // Two companies must not pay from one wallet: its balance is the only limit on each.
+      const other = await tx.monnifyConnection.findUnique({ where: { sourceAccountNumber: account.sourceAccountNumber }, select: { workspaceId: true } });
+      if (other && other.workspaceId !== workspaceId) throw new BadRequestException('Another company already uses this wallet account');
+      const current = await tx.monnifyConnection.findUnique({ where: { workspaceId }, select: { sourceAccountNumber: true } });
+      if (current && current.sourceAccountNumber !== account.sourceAccountNumber) await this.assertNoOpenPayments(tx, workspaceId, 'monnify_own');
+      await tx.monnifyConnection.upsert({ where: { workspaceId }, create: { workspaceId, ...data }, update: data });
+      await this.audit.recordTx(tx, workspaceId, actor, AUDIT_ACTIONS.CONFIG_UPDATED, 'monnify_keys', { accountNumber: account.sourceAccountNumber });
+    });
+    this.liveDisplay.delete(`monnify_own:${workspaceId}`);
+    return this.getPayoutWallets(workspaceId);
+  }
+
+  async disconnectMonnify(workspaceId: string, actor: CurrentUserData) {
+    await this.prisma.$transaction(async (tx) => {
+      await lockWallet(tx, workspaceId);
+      if ((await payoutProviderOf(tx, workspaceId)) === 'monnify_own') {
+        throw new BadRequestException('Payments go out from this account. Switch the payout wallet first.');
+      }
+      await this.assertNoOpenPayments(tx, workspaceId, 'monnify_own');
+      await tx.monnifyConnection.deleteMany({ where: { workspaceId } });
+      await this.audit.recordTx(tx, workspaceId, actor, AUDIT_ACTIONS.CONFIG_UPDATED, 'monnify_keys', { removed: true });
+    });
+    this.liveDisplay.delete(`monnify_own:${workspaceId}`);
+    return this.getPayoutWallets(workspaceId);
   }
 
   /** Stores a company's own Nuvion key and registers its webhook. A webhook problem is reported, not fatal. */
@@ -224,18 +279,25 @@ export class WalletService {
   }
 
   /** Under another key an unconfirmed transfer would look like it never existed, and could be paid twice. */
-  private async assertNoOpenNuvionPayments(db: Db, workspaceId: string) {
+  private assertNoOpenNuvionPayments(db: Db, workspaceId: string) {
+    return this.assertNoOpenPayments(db, workspaceId, 'nuvion');
+  }
+
+  private async assertNoOpenPayments(db: Db, workspaceId: string, provider: PayoutProvider) {
     const open = await db.batchItemPayout.count({
-      where: { workspaceId, provider: 'nuvion', OR: [{ status: { in: ['PENDING', 'PROCESSING'] } }, { status: 'FAILED', statusCheckedAt: null }] },
+      where: { workspaceId, provider, OR: [{ status: { in: ['PENDING', 'PROCESSING'] } }, { status: 'FAILED', statusCheckedAt: null }] },
     });
     if (open > 0) {
-      throw new BadRequestException(`${open} Nuvion payment${open === 1 ? ' is' : 's are'} still unconfirmed. Resolve them before changing the key.`);
+      throw new BadRequestException(`${open} ${providerLabel(provider)} payment${open === 1 ? ' is' : 's are'} still unconfirmed. Resolve them before changing the key.`);
     }
   }
 
   async setPayoutProvider(workspaceId: string, actor: CurrentUserData, provider: PayoutProvider) {
     if (provider === 'nuvion' && !(await this.nuvion.configured(workspaceId))) {
       throw new BadRequestException('Add a Nuvion API key for this company first');
+    }
+    if (provider === 'monnify_own' && !(await this.monnifyService.companyAccount(workspaceId))) {
+      throw new BadRequestException("Save this company's Monnify keys first");
     }
     const sharedAccountId = provider === 'nuvion' ? await this.nuvion.sharedAccountId() : null;
     await this.prisma.$transaction(async (tx) => {
@@ -286,17 +348,18 @@ export class WalletService {
 
     let status: 'HEALTHY' | 'ATTENTION' | 'ACTION_NEEDED';
     let message: string;
-    if (balance.payoutProvider === 'nuvion') {
+    if (isOwnWallet(balance.payoutProvider)) {
+      const label = providerLabel(balance.payoutProvider);
       const short = round2(needed - balance.readyToSend);
       if (balance.providerBalance === null) {
         status = 'ATTENTION';
-        message = "The Nuvion balance can't be read right now.";
+        message = `The ${label} balance can't be read right now.`;
       } else if (short <= 0) {
         status = 'HEALTHY';
-        message = needed > 0 ? 'Enough in Nuvion to pay every open batch.' : 'Nothing waiting to be paid.';
+        message = needed > 0 ? `Enough in ${label} to pay every open batch.` : 'Nothing waiting to be paid.';
       } else {
         status = balance.readyToSend >= needed * 0.5 ? 'ATTENTION' : 'ACTION_NEEDED';
-        message = `Add money to the Nuvion account: ₦${short.toLocaleString()} short of paying every open batch.`;
+        message = `Add money to the ${label} account: ₦${short.toLocaleString()} short of paying every open batch.`;
       }
     } else if (balance.balance < 0) {
       status = 'ACTION_NEEDED';
@@ -695,13 +758,13 @@ export class WalletService {
         this.prisma.payoutFundingWait.findMany({ where: { status: 'WAITING' }, select: { workspaceId: true }, distinct: ['workspaceId'] }),
       ]);
       const ids = new Set([...wallets.map((w) => w.id), ...waits.map((w) => w.workspaceId)]);
-      // The Monnify wallet is shared, so it is read once per run; Nuvion wallets are per company.
+      // The platform wallet is shared, so it is read once per run; companies' own wallets are read each.
       const liveBy = new Map<string, Awaited<ReturnType<MonnifyService['getWalletBalance']>>>();
       const results: Array<{ workspaceId: string; status: string; readyToPay: number; clearing: number; released: number; notified: number }> = [];
       for (const workspaceId of ids) {
         try {
           const provider = await payoutProviderOf(this.prisma, workspaceId);
-          const walletKey = provider === 'nuvion' ? `nuvion:${workspaceId}` : provider;
+          const walletKey = isOwnWallet(provider) ? `${provider}:${workspaceId}` : provider;
           const live = liveBy.get(walletKey) ?? (await this.payoutWalletBalance(workspaceId, provider));
           liveBy.set(walletKey, live);
           results.push(await this.sweepWorkspace(workspaceId, live, provider));
@@ -718,10 +781,11 @@ export class WalletService {
   async sweepWorkspace(workspaceId: string, live: { available: number | null; reason: string | null }, provider: PayoutProvider = 'monnify') {
     const ledgerAvailable = (await this.computeBalance(this.prisma, workspaceId)).balance;
     const liveBalance = live.available;
-    // On Nuvion only its balance counts, and an unknown balance funds nothing.
+    // On a company's own wallet only its balance counts, and an unknown balance funds nothing.
+    const own = isOwnWallet(provider);
     const readyToPay =
-      provider === 'nuvion' ? (liveBalance ?? 0) : liveBalance == null ? ledgerAvailable : Math.max(0, Math.min(ledgerAvailable, liveBalance));
-    const clearing = provider === 'nuvion' || liveBalance == null ? 0 : Math.max(0, round2(ledgerAvailable - liveBalance));
+      own ? (liveBalance ?? 0) : liveBalance == null ? ledgerAvailable : Math.max(0, Math.min(ledgerAvailable, liveBalance));
+    const clearing = own || liveBalance == null ? 0 : Math.max(0, round2(ledgerAvailable - liveBalance));
     const status = live.reason ? 'blocked' : clearing > 0 ? 'clearing' : 'ok';
 
     const prev = await this.prisma.walletSweep.findFirst({ where: { workspaceId }, orderBy: { createdAt: 'desc' } });

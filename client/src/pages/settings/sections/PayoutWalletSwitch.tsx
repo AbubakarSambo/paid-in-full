@@ -9,6 +9,7 @@ import type { PayoutProvider, PayoutWallets } from '@/types/wallet'
 const WALLETS: Array<{ id: PayoutProvider; label: string }> = [
   { id: 'monnify', label: 'Monnify' },
   { id: 'nuvion', label: 'Nuvion' },
+  { id: 'monnify_own', label: 'Own Monnify' },
 ]
 
 /** Super admin: choose the wallet this company's payments go out from. */
@@ -38,11 +39,11 @@ export default function PayoutWalletSwitch() {
     <div className="rounded-xl border border-border bg-surface2 p-4">
       <p className="text-sm font-semibold">Payout wallet for {d.company}</p>
       <p className="mb-3 text-xs text-text-dim">Only super admins see this. Payments go out from the selected wallet only.</p>
-      <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Payout wallet">
+      <div className="grid gap-2 sm:grid-cols-3" role="radiogroup" aria-label="Payout wallet">
         {WALLETS.map((w) => {
           const on = d.active === w.id
           const balance = d[w.id].available
-          const missing = w.id === 'nuvion' && !d.nuvion.configured
+          const missing = (w.id === 'nuvion' && !d.nuvion.configured) || (w.id === 'monnify_own' && !d.monnify_own.configured)
           const taken = w.id === 'nuvion' && d.nuvion.usedBy.length > 0
           return (
             <button
@@ -68,7 +69,9 @@ export default function PayoutWalletSwitch() {
         </p>
       )}
       {d.nuvion.configured && d.nuvion.reason && <p className="mt-2 text-xs text-orange">{d.nuvion.reason}</p>}
+      {d.monnify_own.configured && d.monnify_own.reason && <p className="mt-2 text-xs text-orange">{d.monnify_own.reason}</p>}
       <NuvionKey wallets={d} />
+      <MonnifyKeys wallets={d} />
     </div>
   )
 }
@@ -145,6 +148,75 @@ function NuvionKey({ wallets: d }: { wallets: PayoutWallets }) {
             className="text-sm text-text-dim underline disabled:opacity-50"
           >
             Remove key
+          </button>
+        )}
+      </div>
+    </form>
+  )
+}
+
+/** The company's own Monnify account, as opposed to the shared one. */
+function MonnifyKeys({ wallets: d }: { wallets: PayoutWallets }) {
+  const qc = useQueryClient()
+  const empty = { apiKey: '', secretKey: '', accountNumber: '' }
+  const [f, setF] = useState(empty)
+  const [busy, setBusy] = useState(false)
+  const m = d.monnify_own
+  const webhookUrl = new URL(m.webhookPath, import.meta.env.VITE_API_URL || window.location.origin).toString()
+  const valid = f.apiKey.trim().length >= 8 && f.secretKey.trim().length >= 8 && /^\d{10}$/.test(f.accountNumber.trim())
+
+  const run = async (action: () => Promise<PayoutWallets>, done: string) => {
+    setBusy(true)
+    try {
+      await action()
+      toast.success(done)
+      setF(empty)
+      await qc.invalidateQueries({ queryKey: walletKeys.all })
+    } catch (err) {
+      toast.error(await apiErrorMessage(err))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const input = 'w-full rounded-lg border border-border bg-transparent px-3 py-2 text-sm'
+  const field = (k: keyof typeof f, label: string, type = 'text') => (
+    <input type={type} autoComplete="off" value={f[k]} onChange={(e) => setF((s) => ({ ...s, [k]: e.target.value }))} placeholder={label} aria-label={label} className={input} />
+  )
+
+  return (
+    <form
+      className="mt-4 space-y-2 border-t border-border pt-3"
+      onSubmit={(e) => {
+        e.preventDefault()
+        void run(() => walletApi.connectMonnify(f), `Monnify keys saved for ${d.company}`)
+      }}
+    >
+      <p className="text-sm font-semibold">{d.company}'s own Monnify account</p>
+      {m.configured ? (
+        <div className="space-y-1 text-xs text-text-dim">
+          <p>Keys saved (wallet {m.accountNumber}).</p>
+          <p>In their Monnify dashboard, set the disbursement webhook URL to the address below, and approve Paid in Full's IP addresses.</p>
+          <p className="break-all font-mono text-foreground">{webhookUrl}</p>
+        </div>
+      ) : (
+        <p className="text-xs text-text-dim">Only if this company has its own Monnify account to pay from.</p>
+      )}
+      {field('apiKey', 'API key', 'password')}
+      {field('secretKey', 'Secret key', 'password')}
+      {field('accountNumber', 'Wallet account number (10 digits)')}
+      <div className="flex gap-3">
+        <button type="submit" disabled={busy || !valid} className="rounded-lg border border-gold px-3 py-1.5 text-sm text-gold disabled:opacity-50">
+          Save keys
+        </button>
+        {m.configured && (
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => window.confirm(`Remove ${d.company}'s Monnify keys?`) && void run(() => walletApi.disconnectMonnify(), 'Monnify keys removed')}
+            className="text-sm text-text-dim underline disabled:opacity-50"
+          >
+            Remove keys
           </button>
         )}
       </div>
