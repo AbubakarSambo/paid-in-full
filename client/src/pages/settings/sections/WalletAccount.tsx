@@ -20,7 +20,8 @@ export default function WalletAccount() {
   const { isAdmin } = usePermissions()
   const workspaceName = useAuthStore((s) => s.workspace?.name) ?? ''
   const q = useQuery({ queryKey: walletKeys.summary, queryFn: walletApi.summary })
-  const account = q.data?.account ?? null
+  const onNuvion = q.data?.payoutProvider === 'nuvion'
+  const account = onNuvion ? null : (q.data?.account ?? null)
   const [busy, setBusy] = useState<string | null>(null)
   const [unlinkOpen, setUnlinkOpen] = useState(false)
   const [mode, setMode] = useState<'provision' | 'link'>('provision')
@@ -41,14 +42,16 @@ export default function WalletAccount() {
     }
   }
 
-  const waText = account
+  const waText = onNuvion
+    ? `Hello Paid in Full, I need help funding our Nuvion wallet (${workspaceName}).`
+    : account
     ? `Hello Paid in Full, I need help with our wallet account ${account.accountNumber} (${workspaceName}).`
     : `Hello Paid in Full, I need help setting up a wallet account for ${workspaceName}.`
 
   return (
     <SectionCard
       title="Wallet Account"
-      description="The dedicated account you fund payouts from. Transfers into it top up the wallet automatically."
+      description={onNuvion ? 'Your payments go out from your Nuvion wallet.' : 'The dedicated account you fund payouts from. Transfers into it top up the wallet automatically.'}
       actions={
         <a href={supportWhatsappUrl(waText)} target="_blank" rel="noreferrer">
           <Button variant="outline" size="sm">
@@ -57,9 +60,13 @@ export default function WalletAccount() {
         </a>
       }
     >
-      {!isAdmin && <ReadOnly />}
-      {q.isLoading ? (
-        <p className="text-sm text-text-dim">Loading…</p>
+      {!isAdmin && !onNuvion && <ReadOnly />}
+      {!q.data ? (
+        <p className="text-sm text-text-dim">{q.isError ? "Couldn't load the wallet." : 'Loading…'}</p>
+      ) : onNuvion ? (
+        <p className="rounded-xl border border-border bg-surface2 p-4 text-sm">
+          To add money, send a bank transfer to your Nuvion naira account. You can find the account number in Nuvion. Your balance here updates once Nuvion receives it.
+        </p>
       ) : account ? (
         <div className="space-y-3">
           <div className="grid gap-3 rounded-xl border border-border bg-surface2 p-4 sm:grid-cols-3">
