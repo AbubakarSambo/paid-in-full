@@ -320,7 +320,7 @@ function TopUpButton() {
 
 function TopUpDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   const navigate = useNavigate()
-  const { data: wallet } = useWalletSummary()
+  const { data: wallet, isError } = useWalletSummary()
   const { data: ws } = useWorkspaceConfig()
   const { isAdmin, canPay } = usePermissions()
   const qc = useQueryClient()
@@ -335,11 +335,32 @@ function TopUpDialog({ open, onClose }: { open: boolean; onClose: () => void }) 
     },
     onError: (e) => toast.error(apiError(e).message),
   })
+  const onNuvion = wallet?.payoutProvider === 'nuvion'
   const account =
     wallet?.account ??
     (ws?.monnifyReservedAccountNumber
       ? { accountNumber: ws.monnifyReservedAccountNumber, accountName: ws.monnifyReservedAccountName, bankName: ws.monnifyReservedAccountBank }
       : null)
+
+  // Until the wallet loads we don't know which one pays, so no account is shown.
+  if (!wallet || onNuvion) {
+    return (
+      <Modal isOpen={open} onClose={onClose} title="Top up your wallet">
+        <div className="space-y-4">
+          <p className="text-sm text-text-dim">
+            {onNuvion
+              ? 'Your payments go out from your Nuvion wallet. To add money, send a bank transfer to your Nuvion naira account. You can find the account number in Nuvion. Your balance here updates once Nuvion receives it.'
+              : isError
+                ? "Couldn't load your wallet. Refresh the page and try again."
+                : 'Loading your wallet…'}
+          </p>
+          <div className="flex justify-end">
+            <Button onClick={onClose}>Done</Button>
+          </div>
+        </div>
+      </Modal>
+    )
+  }
 
   return (
     <Modal isOpen={open} onClose={onClose} title="Top up your wallet" description="Send a bank transfer to your dedicated account. Funds show up automatically once Monnify confirms them.">
@@ -371,11 +392,6 @@ function TopUpDialog({ open, onClose }: { open: boolean; onClose: () => void }) 
               </div>
             </div>
           </div>
-          {wallet?.payoutProvider === 'nuvion' && (
-            <p className="rounded-xl border border-orange/40 bg-orange/10 px-3 py-2.5 text-sm text-orange">
-              Payments currently go out from your Nuvion wallet. Money sent to this account is held in Monnify: it does not reach Nuvion or add to what you can pay now.
-            </p>
-          )}
           <p className="text-xs text-text-dim">Transfers usually land within a few minutes. If one is missing, use “Reconcile top-ups” in the ⋮ menu.</p>
           {wallet?.mockMode && canPay && (
             <div className="rounded-xl border border-dashed border-border p-4">
