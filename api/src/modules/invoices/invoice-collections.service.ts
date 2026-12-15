@@ -34,33 +34,60 @@ export class InvoiceCollectionsService implements OnModuleInit {
     registerMonnifyCollectionHook('invoice-collections', (event) => this.handleWebhookEvent(event));
   }
 
-  /** Creates the invoice's reserved account if it doesn't have one yet. Never throws. */
+  /** Creates the invoice's reserved account if it doesn't have one yet. Never throws (used on issue). */
   async ensureCollectionAccount(invoiceId: string): Promise<void> {
     try {
-      const inv = await this.prisma.invoice.findUnique({
-        where: { id: invoiceId },
-        include: { customer: true, workspace: { select: { name: true } } },
-      });
-      if (!inv || inv.docType !== 'INVOICE' || inv.collectionAccountNumber || inv.status === 'VOID') return;
-      const reference = `INV-${inv.id}`;
-      const acct = await this.monnify.createReservedAccount({
-        accountReference: reference,
-        accountName: `${inv.workspace.name} ${inv.invoiceNumber ?? ''}`.trim(),
-        customerEmail: inv.customer.email || `invoice-${inv.id.slice(0, 8)}@paidinfull.app`,
-        customerName: inv.customer.name,
-      });
-      await this.prisma.invoice.update({
-        where: { id: inv.id },
-        data: {
-          collectionAccountNumber: acct.accountNumber,
-          collectionAccountName: acct.accountName,
-          collectionBankName: acct.bankName,
-          collectionAccountRef: acct.accountReference,
-        },
-      });
+      await this.createCollectionAccount(invoiceId);
     } catch (err) {
       this.logger.warn(`Could not create collection account for invoice ${invoiceId}: ${(err as Error).message}`);
     }
+  }
+
+  /** Same as ensureCollectionAccount but lets Monnify errors through, so a button press can show them. */
+  async createCollectionAccount(invoiceId: string): Promise<void> {
+    const inv = await this.prisma.invoice.findUnique({
+      where: { id: invoiceId },
+      include: { customer: true, workspace: { select: { name: true } } },
+    });
+    if (!inv || inv.docType !== 'INVOICE' || inv.collectionAccountNumber || inv.status === 'VOID') return;
+    const reference = `INV-${inv.id}`;
+    const acct = await this.monnify.createReservedAccount({
+      accountReference: reference,
+      accountName: `${inv.workspace.name} ${inv.invoiceNumber ?? ''}`.trim(),
+      customerEmail: inv.customer.email || `invoice-${inv.id.slice(0, 8)}@paidinfull.app`,
+      customerName: inv.customer.name,
+    });
+    await this.prisma.invoice.update({
+      where: { id: inv.id },
+      data: {
+        collectionAccountNumber: acct.accountNumber,
+        collectionAccountName: acct.accountName,
+        collectionBankName: acct.bankName,
+        collectionAccountRef: acct.accountReference,
+      },
+    });
+  }
+
+  /**
+   * Puts the workspace's own revenue account (Settings → Payment account) on the invoice.
+   * Not a Monnify account: payments are not auto-detected, so no collectionAccountRef is set.
+   */
+  async applyDefaultAccount(invoiceId: string, workspaceId: string): Promise<void> {
+    const inv = await this.prisma.invoice.findFirst({ where: { id: invoiceId, workspaceId } });
+    if (!inv) throw new NotFoundException('Invoice not found');
+    if (inv.docType !== 'INVOICE' || inv.status === 'VOID') throw new BadRequestException('This document cannot take a payment account');
+    if (inv.collectionAccountNumber) throw new BadRequestException('Invoice already has a payment account');
+    const { paymentAccount } = await this.config.getSettings(workspaceId);
+    if (!paymentAccount) throw new BadRequestException('No default payment account set in Settings');
+    await this.prisma.invoice.update({
+      where: { id: inv.id },
+      data: {
+        collectionAccountNumber: paymentAccount.accountNumber,
+        collectionAccountName: paymentAccount.accountName,
+        collectionBankName: paymentAccount.bankName ?? null,
+        collectionAccountRef: null,
+      },
+    });
   }
 
   /**

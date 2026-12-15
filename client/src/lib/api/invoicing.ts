@@ -90,6 +90,7 @@ export const invoicesApi = {
   createRecurrence: (id: string, body: { interval: RecurrenceInterval; nextRunAt?: string; endsAt?: string; dueDays?: number }) =>
     d<InvoiceRecurrence>(api.post(`/invoices/${id}/recurrence`, body)),
   ensureCollectionAccount: (id: string) => d<Invoice>(api.post(`/invoices/${id}/collection-account`)),
+  applyDefaultAccount: (id: string) => d<Invoice>(api.post(`/invoices/${id}/default-account`)),
   simulateCollection: (id: string, amount: number) =>
     d<{ claimed: boolean; reference: string }>(api.post(`/invoices/${id}/collection/simulate`, { amount })),
   pdf: (id: string) => api.get(`/invoices/${id}/pdf`, { responseType: 'blob' }).then((r) => r.data as Blob),

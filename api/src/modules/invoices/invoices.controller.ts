@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, Param, ParseUUIDPipe, Patch, Post, Query, Res } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Delete, Get, Param, ParseUUIDPipe, Patch, Post, Query, Res } from '@nestjs/common';
 import { Response } from 'express';
 import { ApiBearerAuth, ApiOperation, ApiProduces, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { InvoicesService } from './invoices.service';
@@ -150,7 +150,18 @@ export class InvoicesController {
   @ApiOperation({ summary: 'Create the dedicated Monnify collection account if missing' })
   async collectionAccount(@Param('id', ParseUUIDPipe) id: string, @CurrentUser('workspaceId') workspaceId: string) {
     await this.invoicesService.findRaw(id, workspaceId);
-    await this.collections.ensureCollectionAccount(id);
+    try {
+      await this.collections.createCollectionAccount(id);
+    } catch (err) {
+      throw new BadRequestException(`Monnify could not create the account: ${(err as Error).message}`);
+    }
+    return this.invoicesService.findOne(id, workspaceId);
+  }
+
+  @Post(':id/default-account')
+  @ApiOperation({ summary: "Put the workspace's default payment account (Settings) on the invoice" })
+  async applyDefaultAccount(@Param('id', ParseUUIDPipe) id: string, @CurrentUser('workspaceId') workspaceId: string) {
+    await this.collections.applyDefaultAccount(id, workspaceId);
     return this.invoicesService.findOne(id, workspaceId);
   }
 

@@ -357,7 +357,11 @@ export function InvoiceDetail({
                         </div>
                         <div className="text-text-dim">{inv.collectionBankName}</div>
                         <div className="text-text-dim">{inv.collectionAccountName}</div>
-                        <p className="mt-2 text-xs text-text-muted">Transfers here are matched to this invoice automatically.</p>
+                        <p className="mt-2 text-xs text-text-muted">
+                          {inv.collectionAccountRef
+                            ? 'Transfers here are matched to this invoice automatically.'
+                            : 'Your own account from Settings. Record payments manually.'}
+                        </p>
                         {isMockAccount && !isVoid && inv.balance > 0 && (
                           <Button size="sm" variant="outline" className="mt-3" onClick={() => setSub('simulate')}>
                             <Zap size={14} /> Simulate payment (mock)
@@ -376,6 +380,17 @@ export function InvoiceDetail({
                         >
                           Create collection account
                         </Button>
+                        {!isVoid && (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="ml-2 mt-2"
+                            isLoading={act.isPending}
+                            onClick={() => run(() => invoicesApi.applyDefaultAccount(inv.id), 'Payment account applied')}
+                          >
+                            Use default payment account
+                          </Button>
+                        )}
                       </>
                     )}
                   </div>
