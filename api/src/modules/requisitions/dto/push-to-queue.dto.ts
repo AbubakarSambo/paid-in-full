@@ -46,7 +46,7 @@ export class PushLineDto extends PushDefaultsDto {
   @IsUUID()
   requisitionId: string;
 
-  @ApiPropertyOptional({ description: 'WHT rate override, fraction 0–1' })
+  @ApiPropertyOptional({ description: 'WHT rate for this line, fraction 0–1 (0 = no WHT). The client sends one rate per bundle; the queue never mixes rates in a bundle.' })
   @IsOptional()
   @Type(() => Number)
   @IsNumber()

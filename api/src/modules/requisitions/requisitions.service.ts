@@ -75,8 +75,11 @@ interface DescriptionIssue {
   issues: string[];
 }
 
-/** WHT rates a poster may apply at push time: goods 2%, professional services 5%. */
-const PUSH_WHT_RATES = [0.02, 0.05];
+/** WHT rates a poster may apply at push time: none, goods 2%, professional services 5%. */
+/** Stable text form of a WHT rate, for comparing bundles. */
+const whtKey = (rate: Prisma.Decimal | number | null | undefined) => Number(rate ?? 0).toFixed(4);
+
+const PUSH_WHT_RATES = [0, 0.02, 0.05];
 
 @Injectable()
 export class RequisitionsService {
@@ -623,7 +626,7 @@ export class RequisitionsService {
   async pushToQueue(user: CurrentUserData, dto: PushToQueueDto) {
     const { workspaceId } = user;
     await this.assertEnabled(workspaceId);
-    // Whoever pushes may apply the two standard rates; any other figure (including 0) needs an approver.
+    // Whoever pushes may pick No WHT, 2% or 5%; any other rate needs an approver.
     if (!canApprove(user) && dto.lines.some((l) => l.whtRateOverride != null && !PUSH_WHT_RATES.includes(l.whtRateOverride))) {
       throw new ForbiddenException('Approver role required to set a custom WHT rate');
     }
@@ -832,17 +835,20 @@ export class RequisitionsService {
     await tx.$queryRaw`SELECT 1 AS ok FROM pg_advisory_xact_lock(hashtext(${`queue-bundles:${workspaceId}`}))`;
 
     const pushedIds = pushed.map((p) => p.id);
-    const items = await tx.queueItem.findMany({ where: { id: { in: pushedIds } }, select: { id: true, vendorId: true } });
+    const items = await tx.queueItem.findMany({ where: { id: { in: pushedIds } }, select: { id: true, vendorId: true, whtRate: true } });
     const vendorOf = new Map(items.map((i) => [i.id, i.vendorId]));
+    const rateOf = new Map(items.map((i) => [i.id, whtKey(i.whtRate)]));
     const day = (d: Date) => d.toISOString().slice(0, 10);
-    const keyOf = (vendorId: string, date: Date, department: string | null | undefined) =>
-      `${vendorId}|${day(date)}|${departmentKey(department)}`;
+    // A bundle carries one WHT treatment, so the rate is part of the grouping key.
+    const keyOf = (vendorId: string, date: Date, department: string | null | undefined, rate: string) =>
+      `${vendorId}|${day(date)}|${departmentKey(department)}|${rate}`;
 
-    const groups = new Map<string, { vendorId: string; date: Date; lines: GroupableLine[] }>();
+    const groups = new Map<string, { vendorId: string; date: Date; rate: string; lines: GroupableLine[] }>();
     for (const p of pushed) {
       const vendorId = vendorOf.get(p.id)!;
-      const key = keyOf(vendorId, p.date, p.department);
-      const group = groups.get(key) ?? { vendorId, date: p.date, lines: [] };
+      const rate = rateOf.get(p.id)!;
+      const key = keyOf(vendorId, p.date, p.department, rate);
+      const group = groups.get(key) ?? { vendorId, date: p.date, rate, lines: [] };
       group.lines.push({ ...p, date: day(p.date) });
       groups.set(key, group);
     }
@@ -851,15 +857,17 @@ export class RequisitionsService {
       id: true,
       vendorId: true,
       date: true,
+      whtRate: true,
       status: true,
       bundleId: true,
       bundleLabel: true,
       requisition: { select: { departmentName: true, department: { select: { name: true } } } },
     } satisfies Prisma.QueueItemSelect;
 
+    const taken = new Set<string>();
     for (const [key, group] of groups) {
       const matches = (i: Prisma.QueueItemGetPayload<{ select: typeof select }>) =>
-        !!i.requisition && keyOf(i.vendorId, i.date, i.requisition.department?.name ?? i.requisition.departmentName) === key;
+        !!i.requisition && keyOf(i.vendorId, i.date, i.requisition.department?.name ?? i.requisition.departmentName, whtKey(i.whtRate)) === key;
       const candidates = (
         await tx.queueItem.findMany({
           where: { workspaceId, vendorId: group.vendorId, date: group.date, status: 'PENDING', requisitionId: { not: null }, id: { notIn: pushedIds } },
@@ -875,17 +883,17 @@ export class RequisitionsService {
           orderBy: { createdAt: 'asc' },
           select,
         });
-        // Leave alone a bundle that is partly approved, or that also holds other departments, vendors or dates.
+        // Leave alone a bundle that is partly approved, or that also holds other departments, vendors, dates or WHT rates.
         const joinable = members.every(
           (m) =>
             (m.status === 'PENDING' || m.status === 'REJECTED' || m.status === 'CANCELLED') &&
-            (m.requisition ? matches(m) : m.vendorId === group.vendorId && day(m.date) === day(group.date)),
+            (m.requisition ? matches(m) : m.vendorId === group.vendorId && day(m.date) === day(group.date) && whtKey(m.whtRate) === group.rate),
         );
         if (joinable) queued.push({ bundleId, lines: members.filter((m) => m.status !== 'CANCELLED') });
       }
 
       const before = new Map(queued.flatMap((q) => q.lines.map((l) => [l.id, { bundleId: q.bundleId, bundleLabel: l.bundleLabel }])));
-      for (const a of planBundle(group.lines, queued, randomUUID)) {
+      for (const a of planBundle(group.lines, queued, randomUUID, taken)) {
         const old = before.get(a.id);
         if (old && old.bundleId === a.bundleId && old.bundleLabel === a.bundleLabel) continue;
         await tx.queueItem.update({ where: { id: a.id }, data: { bundleId: a.bundleId, bundleLabel: a.bundleLabel } });

@@ -45,7 +45,13 @@ function baseName(labels: Array<string | null>, line: GroupableLine) {
  * Plans one department/vendor/date group. `incoming` keeps its order; queued bundles with room are
  * filled first (in the order given). Returns the lines, new and queued, with the bundle each ends up in.
  */
-export function planBundle(incoming: GroupableLine[], queued: QueuedBundle[], newId: () => string): BundleAssignment[] {
+export function planBundle(
+  incoming: GroupableLine[],
+  queued: QueuedBundle[],
+  newId: () => string,
+  /** Bundle ids already handed out by other groups in the same push; updated as ids are used. */
+  taken: Set<string> = new Set(),
+): BundleAssignment[] {
   if (!incoming.length) return [];
   const loose = queued.filter((q) => !q.bundleId).flatMap((q) => q.lines);
   const bundles = queued
@@ -65,7 +71,8 @@ export function planBundle(incoming: GroupableLine[], queued: QueuedBundle[], ne
     bundles.push({ bundleId: null, lines: chunk, source: sources.size === 1 ? chunk[0].sourceBundleId : null });
   }
 
-  const used = new Set(bundles.map((b) => b.bundleId).filter(Boolean));
+  const used = taken;
+  for (const b of bundles) if (b.bundleId) used.add(b.bundleId);
   return bundles.flatMap((bundle, i): BundleAssignment[] => {
     // A single line that was never part of a bundle stays on its own.
     if (bundles.length === 1 && !bundle.bundleId && bundle.lines.length === 1 && !bundle.source) {
