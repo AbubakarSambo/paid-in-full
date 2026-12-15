@@ -7,7 +7,8 @@ import { AuditLogService } from '../platform/audit-log.service';
 import { runIdempotent } from '../../common';
 import { ChargeSubscriptionDto, MonnifyWebhookDto, UpgradeSubscriptionDto } from './dto';
 import { SubscriptionStatus, WorkspaceStatus } from '@prisma/client';
-import { PIF_GRACE_DAYS, pifDueInfo, pifPaymentCoverage, subscriptionStatusFor } from './pif-billing';
+import { EmailService } from '../email';
+import { EXPIRY_NOTICE_STEPS, PIF_GRACE_DAYS, noticeStep, pifDueInfo, pifPaymentCoverage, subscriptionAccess, subscriptionStatusFor } from './pif-billing';
 
 // Dunning schedule: 1st retry after 1 day, 2nd after 3 days, 3rd after 7 days. If the charge
 // still fails after the 3rd retry (4 consecutive failures total), we stop retrying and expire
@@ -32,6 +33,23 @@ function addMonths(date: Date, months: number): Date {
   return d;
 }
 
+const dayLabel = (d: Date) => d.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Africa/Lagos' });
+
+function expiryCopy(state: string, endsAt: Date, daysLeft: number) {
+  const on = dayLabel(endsAt);
+  const when = daysLeft <= 0 ? 'today' : daysLeft === 1 ? 'tomorrow' : `in ${daysLeft} days (${on})`;
+  switch (state) {
+    case 'trial_ending':
+      return { title: 'Your trial is ending soon', body: `Your Paid in Full trial ends ${when}. After that the workspace becomes read-only until a subscription is active. Contact us to subscribe.` };
+    case 'renewal_due':
+      return { title: 'Your subscription is due for renewal', body: `Your Paid in Full subscription is due ${when}. Pay before then to keep queueing, approving and paying without interruption.` };
+    case 'overdue_grace':
+      return { title: 'Your subscription payment is overdue', body: `Your payment was due and has not been received. The workspace becomes read-only on ${on} unless it is paid.` };
+    default:
+      return { title: 'Your workspace is now read-only', body: 'Your subscription has expired. You can still view everything, but you cannot create, change, approve or pay anything until it is renewed.' };
+  }
+}
+
 @Injectable()
 export class BillingService {
   private readonly logger = new Logger(BillingService.name);
@@ -41,6 +59,7 @@ export class BillingService {
     private configService: ConfigService,
     private monnify: MonnifyService,
     private audit: AuditLogService,
+    private email: EmailService,
   ) {}
 
   // ─── PIF's own subscription (spec §5.10 #17) ──────────────────────────────
@@ -52,6 +71,8 @@ export class BillingService {
       select: {
         name: true,
         status: true,
+        subscriptionStatus: true,
+        isGrandfathered: true,
         tier: true,
         planTier: true,
         monthlyAmount: true,
@@ -72,6 +93,8 @@ export class BillingService {
       monthlyAmount: ws.monthlyAmount == null ? null : Number(ws.monthlyAmount),
       status: ws.status,
       paused: ws.status === WorkspaceStatus.PAUSED,
+      /** What the banner shows: read-only now, or an end date within a week. */
+      access: subscriptionAccess(ws),
       nextDueDate: due.nextDue,
       paidUntil: ws.paidUntil,
       trialEndDate: ws.trialEndDate,
@@ -129,7 +152,15 @@ export class BillingService {
    * Extends paid-until by the number of whole months the amount covers (min 1) and un-pauses.
    * Idempotent on `reference`.
    */
-  async recordPifPayment(workspaceId: string, amount: number, reference: string, paidAt = new Date(), actorId?: string | null) {
+  async recordPifPayment(
+    workspaceId: string,
+    amount: number,
+    reference: string,
+    paidAt = new Date(),
+    actorId?: string | null,
+    /** Manual entry by a super admin: an explicit number of months instead of deriving it from the amount. */
+    manual?: { months: number; method?: string; note?: string },
+  ) {
     if (!(amount > 0)) throw new BadRequestException('Amount must be greater than 0.');
     const existing = await this.prisma.billingPayment.findUnique({ where: { monnifyReference: reference } });
     if (existing) return this.getPifSubscription(workspaceId);
@@ -153,7 +184,9 @@ export class BillingService {
     const plan = ws.subscription
       ? await this.prisma.billingPlan.findUnique({ where: { id: ws.subscription.billingPlanId } })
       : null;
-    const { months, coversSetup } = pifPaymentCoverage({
+    const { months, coversSetup } = manual
+      ? { months: manual.months, coversSetup: false }
+      : pifPaymentCoverage({
       amount,
       plan: plan
         ? { monthly: Number(plan.priceMonthly), setupFee: Number(plan.setupFee ?? 0), prepayMonths: plan.prepayMonths ?? 0, prepayMonthly: Number(plan.prepayMonthlyAmount ?? 0) }
@@ -173,8 +206,70 @@ export class BillingService {
         data: { paidUntil, nextDueDate: paidUntil, status, subscriptionStatus: subscriptionStatusFor(status) },
       }),
     ]);
-    await this.audit.record(workspaceId, actorId ?? null, 'billing.payment_recorded', reference, { amount, months, paidUntil });
+    await this.audit.record(workspaceId, actorId ?? null, 'billing.payment_recorded', reference, {
+      amount,
+      months,
+      paidUntil,
+      ...(manual && { manual: true, method: manual.method ?? null, note: manual.note ?? null }),
+    });
     return this.getPifSubscription(workspaceId);
+  }
+
+  /**
+   * Daily: email each workspace's admins when its trial or paid period is about to end (7, 3 and 1
+   * days before), when it enters the overdue grace period, and when it goes read-only. Each step is
+   * sent once per end date (tracked in the audit log), so a missed or repeated run never double-sends.
+   */
+  @Cron('0 8 * * *')
+  async sendExpiryNotices() {
+    const workspaces = await this.prisma.workspace.findMany({
+      where: { isGrandfathered: false, status: { in: [WorkspaceStatus.ACTIVE, WorkspaceStatus.TRIAL, WorkspaceStatus.PAUSED] } },
+      select: {
+        id: true, name: true, status: true, subscriptionStatus: true, isGrandfathered: true,
+        paidUntil: true, nextDueDate: true, trialEndDate: true, billingDay: true,
+      },
+    });
+    let sent = 0;
+    for (const ws of workspaces) {
+      try {
+        const access = subscriptionAccess(ws);
+        if (access.state === 'ok' || !access.endsAt || access.daysLeft === null) continue;
+        // Workspaces that lapsed long ago are not emailed now; only recent lapses are.
+        if (access.daysLeft < -EXPIRY_NOTICE_STEPS[0]) continue;
+        // Read-only and overdue notices are sent once; upcoming ends step down 7 → 3 → 1.
+        const step = access.state === 'read_only' || access.state === 'overdue_grace' ? 0 : noticeStep(access.daysLeft);
+        if (step === null) continue;
+        const key = `${access.state}:${access.endsAt.toISOString().slice(0, 10)}:${step}`;
+        const already = await this.prisma.auditLog.findFirst({
+          where: { workspaceId: ws.id, action: 'billing.expiry_notice', metadata: { path: ['key'], equals: key } },
+          select: { id: true },
+        });
+        if (already) continue;
+        const recipients = await this.prisma.workspaceMember.findMany({
+          where: { workspaceId: ws.id, role: 'ADMIN', isActive: true, joinedAt: { not: null }, user: { isActive: true } },
+          include: { user: { select: { email: true, firstName: true, displayName: true } } },
+        });
+        const { title, body } = expiryCopy(access.state, access.endsAt, access.daysLeft);
+        for (const m of recipients) {
+          await this.email
+            .send(m.user.email, 'NOTIFICATION', {
+              title,
+              body,
+              url: '/app/settings#subscription',
+              ctaText: 'View subscription',
+              recipientName: m.user.displayName || m.user.firstName || undefined,
+              workspaceName: ws.name,
+            })
+            .catch((e) => this.logger.error(`Expiry notice to ${m.user.email} failed`, e as Error));
+        }
+        await this.audit.record(ws.id, null, 'billing.expiry_notice', ws.name, { key, state: access.state, recipients: recipients.length });
+        sent += 1;
+      } catch (error) {
+        this.logger.error(`Expiry notice failed for workspace ${ws.id}`, error as Error);
+      }
+    }
+    if (sent) this.logger.log(`Sent ${sent} subscription expiry notice(s)`);
+    return { sent };
   }
 
   /** Daily: pause clients not paid within 7 days of their due date. */

@@ -18,7 +18,7 @@ import UsageTab from '@/components/superadmin/UsageTab'
 import { Logo } from '@/components/layout/Header'
 import { copyText, naira, timeAgo, useShellUi, applySkin } from '@/components/layout/shellStore'
 import { cn } from '@/lib/utils'
-import type { ClientRow, ManageClientPayload, WorkspaceStatusName } from '@/types/shell'
+import type { ClientRow, ManageClientPayload, ManualPaymentPayload, WorkspaceStatusName } from '@/types/shell'
 
 const STATUSES: WorkspaceStatusName[] = ['LEAD', 'TRIAL', 'ACTIVE', 'DEAD', 'PAUSED', 'SUSPENDED']
 const STATUS_CLASS: Record<string, string> = {
@@ -318,8 +318,13 @@ function ManageModal({ id, onClose }: { id: string; onClose: () => void }) {
       {isLoading || !form || !client ? (
         <p className="text-sm text-text-dim">Loading…</p>
       ) : (
+        <>
+        <RecordPayment client={client} onDone={(c) => {
+          refresh(c)
+          setForm((f) => (f ? { ...f, status: c.status, paidUntil: dateInput(c.paidUntil) || null, nextDueDate: dateInput(c.nextDueDate) || null } : f))
+        }} />
         <form
-          className="space-y-4"
+          className="mt-4 space-y-4"
           onSubmit={(e) => {
             e.preventDefault()
             save.mutate({
@@ -443,8 +448,120 @@ function ManageModal({ id, onClose }: { id: string; onClose: () => void }) {
             )}
           </div>
         </form>
+        </>
       )}
     </Modal>
+  )
+}
+
+const METHODS: Array<{ value: NonNullable<ManualPaymentPayload['method']>; label: string }> = [
+  { value: 'bank_transfer', label: 'Bank transfer' },
+  { value: 'cash', label: 'Cash' },
+  { value: 'pos', label: 'POS' },
+  { value: 'other', label: 'Other' },
+]
+const todayISO = () => new Date().toISOString().slice(0, 10)
+
+/** A client paid for a number of months outside the system: one action extends them and switches them on. */
+function RecordPayment({ client, onDone }: { client: ClientRow; onDone: (c: ClientRow) => void }) {
+  const [months, setMonths] = useState(1)
+  const [amount, setAmount] = useState<string>(client.monthlyAmount ? String(client.monthlyAmount) : '')
+  const [amountEdited, setAmountEdited] = useState(false)
+  const [paidAt, setPaidAt] = useState(todayISO())
+  const [method, setMethod] = useState<NonNullable<ManualPaymentPayload['method']>>('bank_transfer')
+  const [reference, setReference] = useState('')
+  const [note, setNote] = useState('')
+
+  const pickMonths = (m: number) => {
+    setMonths(m)
+    if (!amountEdited && client.monthlyAmount) setAmount(String(client.monthlyAmount * m))
+  }
+  // Mirrors the server: from the later of the payment date and the current paid-until.
+  const base = client.paidUntil && new Date(client.paidUntil) > new Date(`${paidAt}T00:00:00Z`) ? new Date(client.paidUntil) : new Date(`${paidAt}T00:00:00Z`)
+  const until = new Date(base)
+  until.setUTCMonth(until.getUTCMonth() + months)
+  const blocked = client.status === 'SUSPENDED' || client.status === 'DEAD'
+
+  const pay = useMutation({
+    mutationFn: () =>
+      superAdminApi.manualPayment(client.id, {
+        months,
+        amount: Number(amount),
+        paidAt: new Date(`${paidAt}T12:00:00Z`).toISOString(),
+        method,
+        reference: reference.trim() || undefined,
+        note: note.trim() || undefined,
+      }),
+    onSuccess: (c) => {
+      toast.success(`Recorded. Paid until ${ymd(c.paidUntil)}`)
+      setReference('')
+      setNote('')
+      onDone(c)
+    },
+    onError: (e) => toast.error(apiError(e).message),
+  })
+  const valid = months >= 1 && Number(amount) >= 1 && !!paidAt && client.status !== 'DEAD'
+
+  return (
+    <div className="rounded-xl border border-gold/30 bg-gold/5 p-4">
+      <p className="text-sm font-bold">Record a payment</p>
+      <p className="mb-3 text-xs text-text-dim">For a subscription the client paid outside the system. It extends their paid-until date and switches the workspace on.</p>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <div className="space-y-2 sm:col-span-2">
+          <Label>Months paid for</Label>
+          <div className="flex flex-wrap gap-2">
+            {[1, 2, 3, 6, 12].map((m) => (
+              <Button key={m} type="button" size="sm" variant={months === m ? 'default' : 'outline'} onClick={() => pickMonths(m)}>
+                {m} {m === 1 ? 'month' : 'months'}
+              </Button>
+            ))}
+          </div>
+        </div>
+        <div className="space-y-2">
+          <Label>Amount received (₦)</Label>
+          <Input
+            type="number"
+            min={1}
+            value={amount}
+            onChange={(e) => {
+              setAmount(e.target.value)
+              setAmountEdited(true)
+            }}
+          />
+        </div>
+        <div className="space-y-2">
+          <Label>Date received</Label>
+          <Input type="date" max={todayISO()} value={paidAt} onChange={(e) => setPaidAt(e.target.value)} />
+        </div>
+        <div className="space-y-2">
+          <Label>Method</Label>
+          <Select value={method} onChange={(e) => setMethod(e.target.value as typeof method)}>
+            {METHODS.map((m) => (
+              <option key={m.value} value={m.value}>
+                {m.label}
+              </option>
+            ))}
+          </Select>
+        </div>
+        <div className="space-y-2">
+          <Label>Reference (optional)</Label>
+          <Input value={reference} placeholder="Bank ref / receipt no." onChange={(e) => setReference(e.target.value)} />
+        </div>
+        <div className="space-y-2 sm:col-span-2">
+          <Label>Note (optional)</Label>
+          <Input value={note} onChange={(e) => setNote(e.target.value)} />
+        </div>
+      </div>
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+        <p className="text-xs text-text-dim">
+          Paid until becomes <span className="font-semibold text-foreground">{until.toISOString().slice(0, 10)}</span>
+          {blocked && ` · status stays ${client.status}; change it under Status below`}
+        </p>
+        <Button type="button" disabled={!valid} isLoading={pay.isPending} onClick={() => pay.mutate()}>
+          Record payment
+        </Button>
+      </div>
+    </div>
   )
 }
 

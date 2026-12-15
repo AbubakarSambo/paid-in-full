@@ -1,6 +1,38 @@
 import { IsDateString, IsEmail, IsEnum, IsIn, IsInt, IsNumber, IsOptional, IsString, Matches, Max, MaxLength, Min, MinLength } from 'class-validator';
 import { WorkspaceStatus } from '@prisma/client';
 
+/** Record a subscription payment a client made outside the system (bank transfer, cash, ...). */
+export class RecordManualPaymentDto {
+  @IsInt()
+  @Min(1)
+  @Max(36)
+  months: number;
+
+  @IsNumber()
+  @Min(1)
+  amount: number;
+
+  /** Defaults to now. */
+  @IsOptional()
+  @IsDateString()
+  paidAt?: string;
+
+  @IsOptional()
+  @IsIn(['bank_transfer', 'cash', 'pos', 'other'])
+  method?: 'bank_transfer' | 'cash' | 'pos' | 'other';
+
+  /** Bank reference or receipt number; generated when blank. Reusing one is rejected as a duplicate. */
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  reference?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  note?: string;
+}
+
 export class ListClientsDto {
   @IsOptional()
   @IsString()

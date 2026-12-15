@@ -7,7 +7,7 @@ function build(existing: unknown = null) {
     $transaction: jest.fn().mockResolvedValue({ id: 'w1', name: 'Acme', slug: 'acme', status: 'TRIAL' }),
   };
   const members: any = { invite: jest.fn().mockResolvedValue({ email: 'owner@acme.test' }) };
-  const svc = new SuperAdminService(prisma, { record: jest.fn() } as any, members, {} as any);
+  const svc = new SuperAdminService(prisma, { record: jest.fn() } as any, members, {} as any, {} as any);
   return { svc, prisma, members };
 }
 const dto: any = { businessName: 'Acme', adminName: 'Owner', adminEmail: 'owner@acme.test' };

@@ -1,3 +1,4 @@
+import { randomUUID } from 'crypto';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { ChargeStatus, CustomerSubscriptionStatus, PayoutStatus, PlatformRole, Prisma, WorkspaceStatus } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
@@ -7,7 +8,8 @@ import { AuthService } from '../auth/auth.service';
 import { createWorkspaceRecord } from '../workspaces/workspace-factory';
 import { addPeriod, pifDueInfo, subscriptionStatusFor } from '../billing/pif-billing';
 import { CurrentUserData, isSuperAdmin, Role } from '../../common';
-import { ListClientsDto, ManageClientDto, NewClientDto } from './dto';
+import { BillingService } from '../billing/billing.service';
+import { ListClientsDto, ManageClientDto, NewClientDto, RecordManualPaymentDto } from './dto';
 
 const num = (d: Prisma.Decimal | number | null | undefined) => (d == null ? null : Number(d));
 
@@ -22,6 +24,7 @@ export class SuperAdminService {
     private readonly audit: AuditLogService,
     private readonly members: MembersService,
     private readonly auth: AuthService,
+    private readonly billing: BillingService,
   ) {}
 
   async kpis(viewer: CurrentUserData) {
@@ -170,6 +173,25 @@ export class SuperAdminService {
     const updated = await this.prisma.workspace.update({ where: { id }, data, include: { _count: { select: { batches: true, members: { where: { isActive: true } } } } } });
     await this.audit.record(null, actor, 'client.updated', w.name, { workspaceId: id, changes: JSON.parse(JSON.stringify(data)) }, { type: 'workspace', id });
     return this.shapeClient(actor, updated, 0, null);
+  }
+
+  /**
+   * A client paid for N months outside the system. Extends paid-until by exactly N months (from the
+   * later of today and the current paid-until), un-pauses/activates the workspace, and keeps the
+   * payment in its history with the method and note in the audit log.
+   */
+  async recordManualPayment(actor: CurrentUserData, id: string, dto: RecordManualPaymentDto) {
+    const w = await this.prisma.workspace.findUnique({ where: { id }, select: { id: true, status: true } });
+    if (!w) throw new NotFoundException('Client not found');
+    if (w.status === WorkspaceStatus.DEAD) throw new BadRequestException('This client is marked dead. Change its status first.');
+    const paidAt = dto.paidAt ? new Date(dto.paidAt) : new Date();
+    if (paidAt.getTime() > Date.now() + 24 * 60 * 60 * 1000) throw new BadRequestException('Payment date cannot be in the future');
+    const reference = dto.reference?.trim() || `manual-${randomUUID().slice(0, 8)}`;
+    if (await this.prisma.billingPayment.findUnique({ where: { monnifyReference: reference } })) {
+      throw new ConflictException(`A payment with reference "${reference}" is already recorded`);
+    }
+    await this.billing.recordPifPayment(id, dto.amount, reference, paidAt, actor.id, { months: dto.months, method: dto.method, note: dto.note });
+    return this.getClient(actor, id);
   }
 
   async deleteClient(actor: CurrentUserData, id: string, confirmName: string) {

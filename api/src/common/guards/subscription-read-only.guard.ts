@@ -2,6 +2,7 @@ import { Injectable, CanActivate, ExecutionContext, ForbiddenException } from '@
 import { Reflector } from '@nestjs/core';
 import { PrismaService } from '../../modules/prisma/prisma.service';
 import { IS_PUBLIC_KEY } from '../decorators/public.decorator';
+import { isSubscriptionExpired } from '../../modules/billing/pif-billing';
 
 interface WorkspaceSubscriptionFields {
   subscriptionStatus: string;
@@ -80,20 +81,12 @@ export class SubscriptionReadOnlyGuard implements CanActivate {
       throw new ForbiddenException('Workspace not found');
     }
 
-    if (workspace.isGrandfathered) {
-      return true;
-    }
-
-    const now = new Date();
-    const isExpired =
-      workspace.subscriptionStatus === 'EXPIRED' ||
-      (workspace.subscriptionStatus === 'TRIALING' && workspace.trialEndDate && now > workspace.trialEndDate);
-
-    if (isExpired) {
+    if (isSubscriptionExpired(workspace)) {
       throw new ForbiddenException({
         statusCode: 403,
         code: 'SUBSCRIPTION_EXPIRED_READ_ONLY',
-        message: 'Your subscription has expired. The system is in read-only mode. Please renew to queue, approve, or disburse payments.',
+        message:
+          'Your subscription has expired, so the workspace is read-only: you can view everything but not create, change, approve or pay anything. Ask your workspace admin to renew.',
       });
     }
 

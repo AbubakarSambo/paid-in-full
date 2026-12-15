@@ -40,6 +40,75 @@ export function pifDueInfo(ws: PifDueFields, now = new Date()) {
   return { nextDue, overdue, graceEndsAt, shouldPause, daysOverdue: overdue && nextDue ? Math.floor((now.getTime() - nextDue.getTime()) / DAY) : 0 };
 }
 
+export interface AccessFields {
+  status: WorkspaceStatus;
+  subscriptionStatus: SubscriptionStatus;
+  isGrandfathered: boolean;
+  paidUntil: Date | null;
+  nextDueDate: Date | null;
+  trialEndDate: Date | null;
+  billingDay?: number | null;
+}
+
+/** The one definition of "read-only": used by SubscriptionReadOnlyGuard and by the in-app banner. */
+export function isSubscriptionExpired(
+  ws: { subscriptionStatus: string; trialEndDate: Date | null; isGrandfathered: boolean },
+  now = new Date(),
+): boolean {
+  if (ws.isGrandfathered) return false;
+  return ws.subscriptionStatus === 'EXPIRED' || (ws.subscriptionStatus === 'TRIALING' && !!ws.trialEndDate && now > ws.trialEndDate);
+}
+
+/** Days before an end date at which admins are warned (and the banner appears). */
+export const EXPIRY_WARNING_DAYS = 7;
+export const EXPIRY_NOTICE_STEPS = [7, 3, 1];
+
+export type AccessState = 'ok' | 'trial_ending' | 'renewal_due' | 'overdue_grace' | 'read_only';
+
+export interface AccessInfo {
+  state: AccessState;
+  readOnly: boolean;
+  /** The date that matters for this state: trial end, due date, or the day it goes read-only. */
+  endsAt: Date | null;
+  /** Whole UTC calendar days from today to endsAt (0 = today, negative = passed). */
+  daysLeft: number | null;
+}
+
+const utcDay = (d: Date) => Math.floor(d.getTime() / DAY);
+
+/** What the workspace should be told: read-only now, or an end date coming up within a week. */
+export function subscriptionAccess(ws: AccessFields, now = new Date()): AccessInfo {
+  const daysTo = (d: Date | null) => (d ? utcDay(d) - utcDay(now) : null);
+  if (ws.isGrandfathered) return { state: 'ok', readOnly: false, endsAt: null, daysLeft: null };
+
+  const due = pifDueInfo(ws, now);
+  if (isSubscriptionExpired(ws, now)) {
+    const endsAt = ws.subscriptionStatus === 'TRIALING' ? ws.trialEndDate : due.nextDue;
+    return { state: 'read_only', readOnly: true, endsAt, daysLeft: daysTo(endsAt) };
+  }
+  if (ws.subscriptionStatus === 'CANCELLED') return { state: 'ok', readOnly: false, endsAt: null, daysLeft: null };
+
+  const onTrial = ws.subscriptionStatus === 'TRIALING' || ws.status === WorkspaceStatus.TRIAL || ws.status === WorkspaceStatus.LEAD;
+  if (onTrial && !ws.paidUntil) {
+    const left = daysTo(ws.trialEndDate);
+    if (left !== null && left <= EXPIRY_WARNING_DAYS) return { state: 'trial_ending', readOnly: false, endsAt: ws.trialEndDate, daysLeft: left };
+    return { state: 'ok', readOnly: false, endsAt: null, daysLeft: null };
+  }
+  if (due.overdue) {
+    // Still working, but pauses (read-only) once the grace period ends.
+    return { state: 'overdue_grace', readOnly: false, endsAt: due.graceEndsAt, daysLeft: daysTo(due.graceEndsAt) };
+  }
+  const left = daysTo(due.nextDue);
+  if (left !== null && left <= EXPIRY_WARNING_DAYS) return { state: 'renewal_due', readOnly: false, endsAt: due.nextDue, daysLeft: left };
+  return { state: 'ok', readOnly: false, endsAt: null, daysLeft: null };
+}
+
+/** The notice step ({7,3,1}) a workspace is in for `daysLeft`: the smallest step at or above it. */
+export function noticeStep(daysLeft: number): number | null {
+  if (daysLeft > EXPIRY_WARNING_DAYS) return null;
+  return EXPIRY_NOTICE_STEPS.filter((t) => daysLeft <= t).sort((a, b) => a - b)[0] ?? 1;
+}
+
 export function addPeriod(from: Date, period: '30d' | '90d' | '1y'): Date {
   const d = new Date(from);
   if (period === '1y') d.setFullYear(d.getFullYear() + 1);

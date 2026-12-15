@@ -24,6 +24,9 @@ api.interceptors.response.use(
     return response
   },
   (error) => {
+    if (error?.response?.status === 403 && error.response.data?.code === 'SUBSCRIPTION_EXPIRED_READ_ONLY' && typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('subscription-expired'))
+    }
     if (error?.response?.status === 401) {
       useAuthStore.getState().logout()
       // Only bounce authenticated areas to /login; public pages (auth flows, /i/, /m/) handle 401 themselves.

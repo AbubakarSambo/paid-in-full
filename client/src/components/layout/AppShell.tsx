@@ -6,6 +6,7 @@ import { authApi } from '@/lib/api/shell'
 import { Header } from './Header'
 import { TabBar } from './TabBar'
 import { IdleTimeout } from './IdleTimeout'
+import { SubscriptionBanner } from './SubscriptionBanner'
 import { ProductTour, WhatsNewModal } from './TourAndWhatsNew'
 import { applySkin } from './shellStore'
 import { PageLoader } from './guards'
@@ -39,6 +40,7 @@ export function AppShell() {
   return (
     <div className="min-h-screen bg-background">
       <Header />
+      <SubscriptionBanner />
       <TabBar />
       <main className="mx-auto max-w-[1400px] px-4 py-5 md:px-6 md:py-6">
         <Suspense fallback={<PageLoader />}>
