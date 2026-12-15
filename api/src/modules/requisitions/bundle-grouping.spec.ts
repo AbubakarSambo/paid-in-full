@@ -17,6 +17,14 @@ const ids = () => {
 const queuedLines = (n: number, label: string | null) => Array.from({ length: n }, (_, i) => ({ id: `q${i}`, bundleLabel: label }));
 
 describe('planBundle (department, vendor and date; 80 lines)', () => {
+  it('never hands the same requisition bundle id to two groups of one push (e.g. split by WHT rate)', () => {
+    const taken = new Set<string>();
+    const a = planBundle([line('a1', { bundleId: 'req-b' }), line('a2', { bundleId: 'req-b' })], [], ids(), taken);
+    const b = planBundle([line('b1', { bundleId: 'req-b' }), line('b2', { bundleId: 'req-b' })], [], ids(), taken);
+    expect(a[0].bundleId).toBe('req-b');
+    expect(b[0].bundleId).toBe('new-1');
+  });
+
   it('puts separate lines in one auto-named bundle', () => {
     const out = planBundle(many(3), [], ids());
     expect(new Set(out.map((o) => o.bundleId))).toEqual(new Set(['new-1']));

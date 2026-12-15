@@ -7,8 +7,7 @@ import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { formatNaira } from '@/lib/money'
 import { whtApi } from '@/lib/api/spend'
-import { usePermissions } from '@/lib/permissions'
-import { computeWht, WhtPanel } from '@/components/shared/WhtPanel'
+import { computeWht } from '@/components/shared/WhtPanel'
 import { requisitionKeys, requisitionsApi } from '@/lib/api/requisitions'
 import { apiErrorMessage, apiErrors, queueKeys } from '@/lib/api/queue'
 import type { RequisitionRow } from '@/types/requisitions'
@@ -20,14 +19,19 @@ interface Line {
   costCenterId: string
   locationId: string
   pnlPeriod: string
-  /** WHT picked by hand; null = use the vendor / COA rate. */
-  wht: number | null
 }
 
 const WHT_PICKS = [
-  { label: 'Goods 2%', rate: 0.02 },
-  { label: 'Professional 5%', rate: 0.05 },
+  { label: 'No WHT', rate: 0 },
+  { label: '2% · goods', rate: 0.02 },
+  { label: '5% · professional', rate: 0.05 },
 ]
+
+/** Requisitions that end up in one queue bundle: same department, vendor and date. */
+const groupKey = (r: RequisitionRow) =>
+  [(r.department?.name ?? r.departmentName ?? '').trim().toLowerCase(), r.vendorId ?? (r.vendorName ?? '').trim().toLowerCase(), String(r.date).slice(0, 10)].join('|')
+
+const pct = (rate: number) => `${Math.round(rate * 10000) / 100}%`
 
 function WhtChips({ value, onPick }: { value: number | null; onPick: (rate: number | null) => void }) {
   return (
@@ -56,14 +60,17 @@ const sel = 'h-9 w-full rounded-md border border-input bg-card px-2 text-xs focu
 export function PushToQueueModal({ rows, onClose, onDone }: { rows: RequisitionRow[] | null; onClose: () => void; onDone: () => void }) {
   const qc = useQueryClient()
   const { activeCategories, costCenters } = useQueueLookups()
-  const { canApprove } = usePermissions()
   const [lines, setLines] = useState<Record<string, Line>>({})
-  const [all, setAll] = useState<Line>({ payCategoryId: '', coaTagId: '', costCenterId: '', locationId: '', pnlPeriod: monthISO(), wht: null })
+  const [all, setAll] = useState<Line>({ payCategoryId: '', coaTagId: '', costCenterId: '', locationId: '', pnlPeriod: monthISO() })
+  /** WHT picked by hand per bundle (group key → rate); absent = the vendor / COA rate when every line agrees. */
+  const [whtPick, setWhtPick] = useState<Record<string, number>>({})
+  const [allWht, setAllWht] = useState<number | null>(null)
   const [errors, setErrors] = useState<Record<string, string>>({})
 
   useEffect(() => {
     if (!rows) return
     setErrors({})
+    setWhtPick({})
     setLines(
       Object.fromEntries(
         rows.map((r) => [
@@ -74,7 +81,6 @@ export function PushToQueueModal({ rows, onClose, onDone }: { rows: RequisitionR
             costCenterId: r.costCenterId ?? '',
             locationId: r.locationId ?? '',
             pnlPeriod: String(r.date).slice(0, 7) || monthISO(),
-            wht: null,
           },
         ]),
       ),
@@ -82,7 +88,7 @@ export function PushToQueueModal({ rows, onClose, onDone }: { rows: RequisitionR
   }, [rows])
 
   const setLine = (id: string, patch: Partial<Line>) => setLines((ls) => ({ ...ls, [id]: { ...ls[id], ...patch } }))
-  const applyAll = () =>
+  const applyAll = () => {
     setLines((ls) =>
       Object.fromEntries(
         Object.entries(ls).map(([id, l]) => [
@@ -93,11 +99,12 @@ export function PushToQueueModal({ rows, onClose, onDone }: { rows: RequisitionR
             costCenterId: all.costCenterId || l.costCenterId,
             locationId: all.costCenterId ? all.locationId : l.locationId,
             pnlPeriod: all.pnlPeriod || l.pnlPeriod,
-            wht: all.wht ?? l.wht,
           },
         ]),
       ),
     )
+    if (allWht !== null) setWhtPick(Object.fromEntries(groups.map((g) => [g.key, allWht])))
+  }
 
   const push = useMutation({
     mutationFn: () =>
@@ -111,7 +118,7 @@ export function PushToQueueModal({ rows, onClose, onDone }: { rows: RequisitionR
             costCenterId: l.costCenterId || undefined,
             locationId: l.locationId || undefined,
             pnlPeriod: l.pnlPeriod || undefined,
-            whtRateOverride: l.wht ?? undefined,
+            whtRateOverride: whtPick[groupKey(r)],
           }
         }),
       ),
@@ -128,7 +135,6 @@ export function PushToQueueModal({ rows, onClose, onDone }: { rows: RequisitionR
     },
   })
 
-  const ready = (rows ?? []).every((r) => lines[r.id]?.payCategoryId && lines[r.id]?.coaTagId)
   const total = (rows ?? []).reduce((s, r) => s + Number(r.total), 0)
 
   const coaName = (l?: Line) => activeCategories.find((c) => c.id === l?.payCategoryId)?.coaTags?.find((t) => t.id === l?.coaTagId)?.name
@@ -146,7 +152,30 @@ export function PushToQueueModal({ rows, onClose, onDone }: { rows: RequisitionR
       }
     }),
   })
-  const whtTotal = (rows ?? []).reduce((sum, r, i) => sum + computeWht(Number(r.total), lines[r.id]?.wht ?? resolved[i]?.data?.rate ?? 0).wht, 0)
+
+  // One WHT treatment per bundle: the poster's pick, else the rate every line resolves to (undefined when they differ).
+  const groups = (() => {
+    const byKey = new Map<string, { key: string; rows: RequisitionRow[]; idx: number[] }>()
+    ;(rows ?? []).forEach((r, i) => {
+      const key = groupKey(r)
+      const g = byKey.get(key) ?? { key, rows: [], idx: [] }
+      g.rows.push(r)
+      g.idx.push(i)
+      byKey.set(key, g)
+    })
+    return [...byKey.values()]
+  })()
+  const groupWht = (g: { key: string; idx: number[] }) => {
+    if (whtPick[g.key] !== undefined) return { rate: whtPick[g.key], label: 'Selected by you' }
+    const res = g.idx.map((i) => resolved[i]?.data)
+    if (res.some((x) => !x)) return { rate: undefined, label: 'Checking vendor rate…' }
+    const rates = new Set(res.map((x) => x!.rate))
+    if (rates.size > 1) return { rate: undefined, label: 'Lines resolve to different rates' }
+    return { rate: res[0]!.rate, label: res[0]!.label }
+  }
+  const ready =
+    (rows ?? []).every((r) => lines[r.id]?.payCategoryId && lines[r.id]?.coaTagId) && groups.every((g) => groupWht(g).rate !== undefined)
+  const whtTotal = groups.reduce((sum, g) => sum + g.rows.reduce((s, r) => s + computeWht(Number(r.total), groupWht(g).rate ?? 0).wht, 0), 0)
 
   const renderSelects = (v: Line, onChange: (p: Partial<Line>) => void) => {
     const cat = activeCategories.find((c) => c.id === v.payCategoryId)
@@ -205,51 +234,66 @@ export function PushToQueueModal({ rows, onClose, onDone }: { rows: RequisitionR
         {renderSelects(all, (p) => setAll((a) => ({ ...a, ...p })))}
         <div className="col-span-2 flex flex-wrap items-center justify-end gap-2 md:col-span-6">
           <div className="mr-auto flex flex-wrap items-center gap-1">
-            <span className="mr-1 text-[11px] text-text-dim">WHT</span>
-            <WhtChips value={all.wht} onPick={(wht) => setAll((a) => ({ ...a, wht }))} />
+            <span className="mr-1 text-[11px] text-text-dim">WHT per bundle</span>
+            <WhtChips value={allWht} onPick={setAllWht} />
           </div>
           <Button size="sm" variant="outline" onClick={applyAll}>
             Apply to all lines
           </Button>
         </div>
       </div>
-      <div className="space-y-2">
-        {(rows ?? []).map((r) => (
-          <div key={r.id} className={cn('rounded-xl border p-2', errors[r.id] ? 'border-red/50 bg-red/5' : 'border-border')}>
-            <div className="mb-2 flex items-start justify-between gap-2 text-sm">
-              <div className="min-w-0">
-                <div className="truncate font-medium">{r.description}</div>
-                <div className="text-[11px] text-text-dim">
-                  {r.vendor?.name ?? r.vendorName} {r.isNewVendor ? '· new vendor (registered on push)' : ''} · {r.reqRef}
+      <div className="space-y-3">
+        {groups.map((g) => {
+          const w = groupWht(g)
+          const gTotal = g.rows.reduce((sum, r) => sum + Number(r.total), 0)
+          const first = g.rows[0]
+          return (
+            <div key={g.key} className="rounded-xl border border-border bg-card/40 p-2">
+              <div className="mb-2 flex flex-wrap items-center gap-2 border-b border-border pb-2">
+                <div className="mr-auto min-w-0 text-sm">
+                  <div className="truncate font-semibold">
+                    {first.vendor?.name ?? first.vendorName} · {first.department?.name ?? first.departmentName ?? 'No department'} · {String(first.date).slice(0, 10)}
+                  </div>
+                  <div className="text-[11px] text-text-dim">
+                    {g.rows.length} item{g.rows.length === 1 ? '' : 's'} · {formatNaira(gTotal)}
+                    {w.rate !== undefined && w.rate > 0 && ` · WHT ${formatNaira(computeWht(gTotal, w.rate).wht)}`}
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-1">
+                  <span className="mr-1 text-[11px] text-text-dim">WHT</span>
+                  <WhtChips value={whtPick[g.key] ?? null} onPick={(rate) => setWhtPick((p) => { const n = { ...p }; if (rate === null) delete n[g.key]; else n[g.key] = rate; return n })} />
+                </div>
+                <div className={cn('w-full text-[11px]', w.rate === undefined ? 'text-red' : 'text-text-muted')}>
+                  {w.rate === undefined ? `${w.label} — choose No WHT, 2% or 5% for this bundle.` : `${pct(w.rate)} on the whole bundle · ${w.label}`}
                 </div>
               </div>
-              <span className="font-semibold tabular-nums">{formatNaira(r.total)}</span>
-            </div>
-            <div className="grid grid-cols-2 gap-2 md:grid-cols-5">
-              {lines[r.id] && renderSelects(lines[r.id], (p) => setLine(r.id, p))}
-            </div>
-            {lines[r.id] && (
-              <div className="mt-2">
-                <WhtPanel
-                  vendorId={r.vendorId}
-                  coa={coaName(lines[r.id])}
-                  total={Number(r.total)}
-                  overrideRate={lines[r.id].wht}
-                  onOverrideChange={(wht) => setLine(r.id, { wht })}
-                  allowCustom={canApprove}
-                />
+              <div className="space-y-2">
+                {g.rows.map((r) => (
+                  <div key={r.id} className={cn('rounded-xl border p-2', errors[r.id] ? 'border-red/50 bg-red/5' : 'border-border')}>
+                    <div className="mb-2 flex items-start justify-between gap-2 text-sm">
+                      <div className="min-w-0">
+                        <div className="truncate font-medium">{r.description}</div>
+                        <div className="text-[11px] text-text-dim">
+                          {r.vendor?.name ?? r.vendorName} {r.isNewVendor ? '· new vendor (registered on push)' : ''} · {r.reqRef}
+                        </div>
+                      </div>
+                      <span className="font-semibold tabular-nums">{formatNaira(r.total)}</span>
+                    </div>
+                    <div className="grid grid-cols-2 gap-2 md:grid-cols-5">
+                      {lines[r.id] && renderSelects(lines[r.id], (p) => setLine(r.id, p))}
+                    </div>
+                    {errors[r.id] && <div className="mt-1 text-[11px] text-red">{errors[r.id]}</div>}
+                  </div>
+                ))}
               </div>
-            )}
-            {errors[r.id] && <div className="mt-1 text-[11px] text-red">{errors[r.id]}</div>}
-          </div>
-        ))}
+            </div>
+          )
+        })}
       </div>
       <div className="mt-3 flex items-start gap-2 text-[11px] text-text-muted">
         <Info size={12} className="mt-0.5 shrink-0" />
-        {canApprove
-          ? 'Pick 2% or 5%, or tick Override rate to type another. Otherwise the vendor or COA rate applies.'
-          : 'Pick 2% or 5% to withhold tax on a line (click again to remove). Otherwise the vendor or COA rate applies.'}{' '}
-        Items with the same department, vendor and date are bundled together, up to 80 per bundle.
+        WHT is set once per bundle and applies to every item in it. Until you pick, the vendor or COA rate is used. Items with the same department,
+        vendor, date and WHT rate are bundled together, up to 80 per bundle.
       </div>
       <ModalFooter>
         <span className="mr-auto text-sm">
