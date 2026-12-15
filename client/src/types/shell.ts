@@ -170,7 +170,27 @@ export interface PinStatus {
   message: string
 }
 
+export type SubscriptionAccessState = 'ok' | 'trial_ending' | 'renewal_due' | 'overdue_grace' | 'read_only'
+
+export interface SubscriptionAccess {
+  state: SubscriptionAccessState
+  readOnly: boolean
+  endsAt: string | null
+  /** Whole days from today to endsAt (0 = today, negative = passed). */
+  daysLeft: number | null
+}
+
+export interface ManualPaymentPayload {
+  months: number
+  amount: number
+  paidAt?: string
+  method?: 'bank_transfer' | 'cash' | 'pos' | 'other'
+  reference?: string
+  note?: string
+}
+
 export interface PifSubscription {
+  access: SubscriptionAccess
   tier: string | null
   monthlyAmount: number | null
   status: string
