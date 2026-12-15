@@ -371,43 +371,46 @@ export function InvoiceDetail({
                       </>
                     ) : (
                       <>
-                        <p className="text-text-dim">No dedicated account yet.</p>
-                        <p className="mt-1 text-xs text-text-muted">
-                          Monnify needs a BVN or NIN (11 digits) to create it. Leave blank if you saved one before.
-                        </p>
-                        <Input
-                          className="mt-2"
-                          inputMode="numeric"
-                          placeholder="BVN or NIN (optional if saved)"
-                          value={kycId}
-                          onChange={(e) => setKycId(e.target.value.replace(/\D/g, '').slice(0, 11))}
-                        />
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          className="mt-2"
-                          isLoading={act.isPending}
-                          disabled={kycId !== '' && kycId.length !== 11}
-                          onClick={() =>
-                            run(
-                              () => invoicesApi.ensureCollectionAccount(inv.id, kycId ? { bvn: kycId } : {}),
-                              'Collection account created',
-                            )
-                          }
-                        >
-                          Create collection account
-                        </Button>
+                        <p className="text-text-dim">No payment account on this invoice yet.</p>
                         {!isVoid && (
                           <Button
                             size="sm"
-                            variant="outline"
-                            className="ml-2 mt-2"
+                            className="mt-2"
                             isLoading={act.isPending}
                             onClick={() => run(() => invoicesApi.applyDefaultAccount(inv.id), 'Payment account applied')}
                           >
                             Use default payment account
                           </Button>
                         )}
+                        <details className="mt-3 text-xs text-text-muted">
+                          <summary className="cursor-pointer">Auto-detect payments instead</summary>
+                          <p className="mt-2">
+                            Creates a dedicated Monnify account for this invoice. Monnify needs a BVN or NIN (11 digits); leave blank if
+                            you saved one before.
+                          </p>
+                          <Input
+                            className="mt-2"
+                            inputMode="numeric"
+                            placeholder="BVN or NIN (optional if saved)"
+                            value={kycId}
+                            onChange={(e) => setKycId(e.target.value.replace(/\D/g, '').slice(0, 11))}
+                          />
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="mt-2"
+                            isLoading={act.isPending}
+                            disabled={kycId !== '' && kycId.length !== 11}
+                            onClick={() =>
+                              run(
+                                () => invoicesApi.ensureCollectionAccount(inv.id, kycId ? { bvn: kycId } : {}),
+                                'Collection account created',
+                              )
+                            }
+                          >
+                            Create collection account
+                          </Button>
+                        </details>
                       </>
                     )}
                   </div>
