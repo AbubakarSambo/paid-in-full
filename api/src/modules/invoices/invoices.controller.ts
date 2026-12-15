@@ -6,6 +6,7 @@ import { InvoicePdfService } from './invoice-pdf.service';
 import { InvoiceCollectionsService } from './invoice-collections.service';
 import {
   ApplyCreditDto,
+  CollectionAccountDto,
   ConvertQuoteDto,
   CreateInvoiceDto,
   CreateRecurrenceDto,
@@ -148,10 +149,14 @@ export class InvoicesController {
 
   @Post(':id/collection-account')
   @ApiOperation({ summary: 'Create the dedicated Monnify collection account if missing' })
-  async collectionAccount(@Param('id', ParseUUIDPipe) id: string, @CurrentUser('workspaceId') workspaceId: string) {
+  async collectionAccount(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: CollectionAccountDto,
+    @CurrentUser('workspaceId') workspaceId: string,
+  ) {
     await this.invoicesService.findRaw(id, workspaceId);
     try {
-      await this.collections.createCollectionAccount(id);
+      await this.collections.createCollectionAccount(id, { bvn: dto.bvn, nin: dto.nin });
     } catch (err) {
       throw new BadRequestException(`Monnify could not create the account: ${(err as Error).message}`);
     }

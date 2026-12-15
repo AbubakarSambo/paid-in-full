@@ -44,14 +44,23 @@ export class InvoiceCollectionsService implements OnModuleInit {
   }
 
   /** Same as ensureCollectionAccount but lets Monnify errors through, so a button press can show them. */
-  async createCollectionAccount(invoiceId: string): Promise<void> {
+  async createCollectionAccount(invoiceId: string, kyc: { bvn?: string; nin?: string } = {}): Promise<void> {
     const inv = await this.prisma.invoice.findUnique({
       where: { id: invoiceId },
       include: { customer: true, workspace: { select: { name: true } } },
     });
     if (!inv || inv.docType !== 'INVOICE' || inv.collectionAccountNumber || inv.status === 'VOID') return;
+    // Monnify rejects reserved accounts without a BVN/NIN (it answers with a generic HTTP 500, code 99).
+    const stored = await this.config.getMap(inv.workspaceId, ['monnify_bvn', 'monnify_nin']);
+    const bvn = kyc.bvn || (typeof stored.monnify_bvn === 'string' ? stored.monnify_bvn : undefined);
+    const nin = kyc.nin || (typeof stored.monnify_nin === 'string' ? stored.monnify_nin : undefined);
+    if (!this.monnify.isMock && !bvn && !nin) {
+      throw new BadRequestException('Monnify needs a BVN or NIN to create an invoice account. Enter one and try again.');
+    }
     const reference = `INV-${inv.id}`;
     const acct = await this.monnify.createReservedAccount({
+      bvn,
+      nin,
       accountReference: reference,
       accountName: `${inv.workspace.name} ${inv.invoiceNumber ?? ''}`.trim(),
       customerEmail: inv.customer.email || `invoice-${inv.id.slice(0, 8)}@paidinfull.app`,
@@ -66,6 +75,15 @@ export class InvoiceCollectionsService implements OnModuleInit {
         collectionAccountRef: acct.accountReference,
       },
     });
+    // Remember a BVN/NIN Monnify accepted so later invoices don't ask again.
+    for (const [key, value] of [['monnify_bvn', kyc.bvn], ['monnify_nin', kyc.nin]] as const) {
+      if (!value) continue;
+      await this.prisma.appConfig.upsert({
+        where: { workspaceId_key: { workspaceId: inv.workspaceId, key } },
+        create: { workspaceId: inv.workspaceId, key, value, isSensitive: true },
+        update: { value, isSensitive: true },
+      });
+    }
   }
 
   /**
