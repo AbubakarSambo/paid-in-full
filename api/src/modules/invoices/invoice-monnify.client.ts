@@ -101,6 +101,8 @@ export class InvoiceMonnifyClient {
     accountName: string;
     customerEmail: string;
     customerName: string;
+    bvn?: string;
+    nin?: string;
   }): Promise<{ accountReference: string; accountNumber: string; accountName: string; bankName: string; bankCode: string }> {
     if (this.isMock) {
       const digits = (Date.now().toString() + Math.floor(Math.random() * 1000).toString().padStart(3, '0')).slice(-8);
@@ -125,6 +127,8 @@ export class InvoiceMonnifyClient {
       contractCode: this.requireContract(),
       customerEmail: p.customerEmail,
       customerName: p.customerName,
+      ...(p.bvn && { bvn: p.bvn }),
+      ...(p.nin && { nin: p.nin }),
       getAllAvailableBanks: false,
       preferredBanks: ['50515'],
     });

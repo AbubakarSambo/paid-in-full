@@ -184,6 +184,8 @@ export interface Invoice {
   collectionAccountNumber: string | null
   collectionAccountName: string | null
   collectionBankName: string | null
+  /** Set only for Monnify reserved accounts; null for the workspace's own account applied from Settings. */
+  collectionAccountRef?: string | null
   shareToken: string | null
   shareUrl: string | null
   sentAt: string | null
