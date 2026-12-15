@@ -26,6 +26,14 @@ export const INVOICE_CONFIG_KEYS = {
   SWEEP_BUFFER: 'sweep_buffer',
 } as const;
 
+/** Keys the old Lovable app used for the workspace's default revenue account (imported as-is). */
+const LEGACY_PAYOUT_KEYS = [
+  'default_payout_bank_name',
+  'default_payout_account_number',
+  'default_payout_account_name',
+  'default_payout_bank_code',
+];
+
 export interface PaymentAccount {
   bankCode: string;
   bankName?: string | null;
@@ -98,6 +106,7 @@ export class InvoiceConfigService {
         k.FOOTER,
         k.DEFAULT_TERMS,
         k.PAYMENT_ACCOUNT,
+        ...LEGACY_PAYOUT_KEYS,
       ]),
       this.prisma.workspace.findUnique({
         where: { id: workspaceId },
@@ -105,7 +114,15 @@ export class InvoiceConfigService {
       }),
     ]);
     const str = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : null);
-    const pa = map[k.PAYMENT_ACCOUNT] as PaymentAccount | null | undefined;
+    let pa = map[k.PAYMENT_ACCOUNT] as PaymentAccount | null | undefined;
+    if (!(pa && typeof pa === 'object' && pa.accountNumber)) {
+      const legacy = (key: string) => str(map[key]);
+      const num = legacy('default_payout_account_number');
+      const name = legacy('default_payout_account_name');
+      if (num && name) {
+        pa = { bankCode: legacy('default_payout_bank_code') ?? '', bankName: legacy('default_payout_bank_name'), accountNumber: num, accountName: name };
+      }
+    }
     return {
       branding: {
         logoUrl: str(map[k.LOGO]) ?? ws?.logoUrl ?? null,

@@ -89,7 +89,9 @@ export const invoicesApi = {
   shareLink: (id: string) => d<{ token: string; url: string }>(api.post(`/invoices/${id}/share-link`)),
   createRecurrence: (id: string, body: { interval: RecurrenceInterval; nextRunAt?: string; endsAt?: string; dueDays?: number }) =>
     d<InvoiceRecurrence>(api.post(`/invoices/${id}/recurrence`, body)),
-  ensureCollectionAccount: (id: string) => d<Invoice>(api.post(`/invoices/${id}/collection-account`)),
+  ensureCollectionAccount: (id: string, kyc: { bvn?: string; nin?: string } = {}) =>
+    d<Invoice>(api.post(`/invoices/${id}/collection-account`, kyc)),
+  applyDefaultAccount: (id: string) => d<Invoice>(api.post(`/invoices/${id}/default-account`)),
   simulateCollection: (id: string, amount: number) =>
     d<{ claimed: boolean; reference: string }>(api.post(`/invoices/${id}/collection/simulate`, { amount })),
   pdf: (id: string) => api.get(`/invoices/${id}/pdf`, { responseType: 'blob' }).then((r) => r.data as Blob),

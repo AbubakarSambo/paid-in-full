@@ -37,6 +37,18 @@ export class SimulateCollectionDto {
   amount: number;
 }
 
+export class CollectionAccountDto {
+  @ApiPropertyOptional({ description: '11-digit BVN. Monnify requires a BVN or NIN; saved for the workspace once accepted.' })
+  @IsOptional()
+  @Matches(/^\d{11}$/, { message: 'BVN must be 11 digits' })
+  bvn?: string;
+
+  @ApiPropertyOptional({ description: '11-digit NIN (alternative to BVN)' })
+  @IsOptional()
+  @Matches(/^\d{11}$/, { message: 'NIN must be 11 digits' })
+  nin?: string;
+}
+
 export class PaymentAccountDto {
   @ApiProperty({ example: '058' })
   @IsString()

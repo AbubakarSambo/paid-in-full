@@ -23,7 +23,7 @@ import { Input } from '@/components/ui/input'
 import { Select } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
 import { downloadBlob } from '@/lib/utils'
-import { apiError, apiStatus, invCustomersApi, invoicesApi } from '@/lib/api/invoicing'
+import { apiError, apiStatus, invCustomersApi, invoiceSettingsApi, invoicesApi } from '@/lib/api/invoicing'
 import type { Invoice, RecordPaymentInput, RecurrenceInterval } from '@/types/invoicing'
 import {
   CADENCE_LABEL,
@@ -59,6 +59,9 @@ export function InvoiceDetail({
 }) {
   const qc = useQueryClient()
   const [sub, setSub] = useState<Sub>(null)
+  const [kycId, setKycId] = useState('')
+  const { data: invSettings } = useQuery({ queryKey: ['invoice-settings'], queryFn: invoiceSettingsApi.get })
+  const defaultAcct = invSettings?.paymentAccount ?? null
   const { data: inv, isLoading } = useQuery({
     queryKey: ['invoice', invoiceId],
     queryFn: () => invoicesApi.get(invoiceId!),
@@ -357,7 +360,11 @@ export function InvoiceDetail({
                         </div>
                         <div className="text-text-dim">{inv.collectionBankName}</div>
                         <div className="text-text-dim">{inv.collectionAccountName}</div>
-                        <p className="mt-2 text-xs text-text-muted">Transfers here are matched to this invoice automatically.</p>
+                        <p className="mt-2 text-xs text-text-muted">
+                          {inv.collectionAccountRef
+                            ? 'Transfers here are matched to this invoice automatically.'
+                            : 'Your own account from Settings. Record payments manually.'}
+                        </p>
                         {isMockAccount && !isVoid && inv.balance > 0 && (
                           <Button size="sm" variant="outline" className="mt-3" onClick={() => setSub('simulate')}>
                             <Zap size={14} /> Simulate payment (mock)
@@ -366,16 +373,58 @@ export function InvoiceDetail({
                       </>
                     ) : (
                       <>
-                        <p className="text-text-dim">No dedicated account yet.</p>
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          className="mt-2"
-                          isLoading={act.isPending}
-                          onClick={() => run(() => invoicesApi.ensureCollectionAccount(inv.id), 'Collection account created')}
-                        >
-                          Create collection account
-                        </Button>
+                        <p className="text-text-dim">No payment account on this invoice yet.</p>
+                        {defaultAcct ? (
+                          <div className="mt-2 rounded-md border border-border bg-surface2/40 p-3 text-xs">
+                            <div className="text-text-dim">Your default account</div>
+                            <div className="font-semibold tabular-nums">{defaultAcct.accountNumber}</div>
+                            <div>{defaultAcct.bankName ?? defaultAcct.bankCode}</div>
+                            <div>{defaultAcct.accountName}</div>
+                          </div>
+                        ) : (
+                          <p className="mt-2 text-xs text-text-muted">
+                            No default account yet. Add your bank account in Settings → Invoices → Payment account.
+                          </p>
+                        )}
+                        {!isVoid && defaultAcct && (
+                          <Button
+                            size="sm"
+                            className="mt-2"
+                            isLoading={act.isPending}
+                            onClick={() => run(() => invoicesApi.applyDefaultAccount(inv.id), 'Payment account applied')}
+                          >
+                            Use this account for this invoice
+                          </Button>
+                        )}
+                        <details className="mt-3 text-xs text-text-muted">
+                          <summary className="cursor-pointer">Auto-detect payments instead</summary>
+                          <p className="mt-2">
+                            Creates a dedicated Monnify account for this invoice. Monnify needs a BVN or NIN (11 digits); leave blank if
+                            you saved one before.
+                          </p>
+                          <Input
+                            className="mt-2"
+                            inputMode="numeric"
+                            placeholder="BVN or NIN (optional if saved)"
+                            value={kycId}
+                            onChange={(e) => setKycId(e.target.value.replace(/\D/g, '').slice(0, 11))}
+                          />
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="mt-2"
+                            isLoading={act.isPending}
+                            disabled={kycId !== '' && kycId.length !== 11}
+                            onClick={() =>
+                              run(
+                                () => invoicesApi.ensureCollectionAccount(inv.id, kycId ? { bvn: kycId } : {}),
+                                'Collection account created',
+                              )
+                            }
+                          >
+                            Create collection account
+                          </Button>
+                        </details>
                       </>
                     )}
                   </div>
