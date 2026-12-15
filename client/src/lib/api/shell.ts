@@ -9,6 +9,7 @@ import type {
   ClientRow,
   InviteResult,
   ManageClientPayload,
+  ManualPaymentPayload,
   Member,
   NotificationChannel,
   NotificationPrefs,
@@ -171,6 +172,7 @@ export const superAdminApi = {
   client: (id: string) => data(api.get<ClientRow>(`/super-admin/clients/${id}`)),
   newClient: (p: { businessName: string; slug?: string; adminName: string; adminEmail: string; monthlyAmount?: number }) =>
     data(api.post<{ id: string; name: string; slug: string; status: string; admin: { emailSent?: boolean; inviteUrl?: string } }>('/super-admin/clients', p)),
+  manualPayment: (id: string, p: ManualPaymentPayload) => data(api.post<ClientRow>(`/super-admin/clients/${id}/manual-payment`, p)),
   manage: (id: string, p: ManageClientPayload) => data(api.patch<ClientRow>(`/super-admin/clients/${id}`, p)),
   remove: (id: string, confirmName: string) => data(api.delete(`/super-admin/clients/${id}`, { data: { confirmName } })),
   open: (id: string) => data(api.post<Session>(`/super-admin/clients/${id}/open`)),

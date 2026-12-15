@@ -3,7 +3,7 @@ import { ApiTags } from '@nestjs/swagger';
 import { Capability, CurrentUser, CurrentUserData, RequireCapability } from '../../common';
 import { SuperAdminService } from './super-admin.service';
 import { InsightsService } from './insights.service';
-import { DeleteClientDto, ListClientsDto, ManageClientDto, NewClientDto, TeamEmailDto } from './dto';
+import { DeleteClientDto, ListClientsDto, ManageClientDto, NewClientDto, RecordManualPaymentDto, TeamEmailDto } from './dto';
 
 /**
  * Spec §14 /super-admin. Controller default: CLIENT_SETUP or SUPER_ADMIN (money stripped for
@@ -55,6 +55,14 @@ export class SuperAdminController {
   @RequireCapability(Capability.SUPER_ADMIN)
   manage(@CurrentUser() user: CurrentUserData, @Param('id') id: string, @Body() dto: ManageClientDto) {
     return this.superAdmin.manageClient(user, id, dto);
+  }
+
+  /** A subscription payment taken outside the system: extends the client by `months` and activates it. */
+  @Post('clients/:id/manual-payment')
+  @HttpCode(200)
+  @RequireCapability(Capability.SUPER_ADMIN)
+  manualPayment(@CurrentUser() user: CurrentUserData, @Param('id') id: string, @Body() dto: RecordManualPaymentDto) {
+    return this.superAdmin.recordManualPayment(user, id, dto);
   }
 
   /** Body: { confirmName } — must equal the workspace name. */

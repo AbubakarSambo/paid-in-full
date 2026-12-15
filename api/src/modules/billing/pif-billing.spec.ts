@@ -1,4 +1,4 @@
-import { pifPaymentCoverage } from './pif-billing';
+import { isSubscriptionExpired, noticeStep, pifPaymentCoverage, subscriptionAccess } from './pif-billing';
 
 const managed = { monthly: 60_000, setupFee: 0, prepayMonths: 6, prepayMonthly: 55_000 };
 const standalone = { monthly: 0, setupFee: 1_200_000, prepayMonths: 12, prepayMonthly: 0 };
@@ -27,5 +27,44 @@ describe('pifPaymentCoverage (Lovable billing-collection rules)', () => {
 
   it('without a plan row, falls back to the workspace amount (never zero months)', () => {
     expect(pifPaymentCoverage({ amount: 120_000, plan: null, setupFeePaid: false, fallbackMonthly: 60_000 }).months).toBe(2);
+  });
+});
+
+describe('subscription access (banner, notices and the read-only guard share one rule)', () => {
+  const now = new Date('2026-12-15T10:00:00Z');
+  const day = (n: number) => new Date(now.getTime() + n * 86_400_000);
+  const ws = (p: Record<string, unknown>) =>
+    ({ status: 'ACTIVE', subscriptionStatus: 'ACTIVE', isGrandfathered: false, paidUntil: day(30), nextDueDate: day(30), trialEndDate: null, ...p }) as any;
+
+  it('treats an ended trial and EXPIRED as read-only, and grandfathered as never', () => {
+    expect(isSubscriptionExpired({ subscriptionStatus: 'TRIALING', trialEndDate: day(-1), isGrandfathered: false }, now)).toBe(true);
+    expect(isSubscriptionExpired({ subscriptionStatus: 'EXPIRED', trialEndDate: null, isGrandfathered: false }, now)).toBe(true);
+    expect(isSubscriptionExpired({ subscriptionStatus: 'EXPIRED', trialEndDate: null, isGrandfathered: true }, now)).toBe(false);
+    expect(isSubscriptionExpired({ subscriptionStatus: 'ACTIVE', trialEndDate: day(-9), isGrandfathered: false }, now)).toBe(false);
+  });
+
+  it('is quiet for a workspace paid well ahead', () => {
+    expect(subscriptionAccess(ws({}), now).state).toBe('ok');
+  });
+
+  it('warns during the last week of a trial, then reports read-only once it ends', () => {
+    const trial = { status: 'TRIAL', subscriptionStatus: 'TRIALING', paidUntil: null, nextDueDate: null };
+    expect(subscriptionAccess(ws({ ...trial, trialEndDate: day(10) }), now).state).toBe('ok');
+    expect(subscriptionAccess(ws({ ...trial, trialEndDate: day(5) }), now)).toMatchObject({ state: 'trial_ending', readOnly: false, daysLeft: 5 });
+    expect(subscriptionAccess(ws({ ...trial, trialEndDate: day(-1) }), now)).toMatchObject({ state: 'read_only', readOnly: true });
+  });
+
+  it('warns before a paid period ends, then goes into the overdue grace, then read-only when paused', () => {
+    expect(subscriptionAccess(ws({ paidUntil: day(4), nextDueDate: day(4) }), now)).toMatchObject({ state: 'renewal_due', daysLeft: 4 });
+    expect(subscriptionAccess(ws({ paidUntil: day(-2), nextDueDate: day(-2) }), now)).toMatchObject({ state: 'overdue_grace', readOnly: false, daysLeft: 5 });
+    expect(subscriptionAccess(ws({ status: 'PAUSED', subscriptionStatus: 'EXPIRED', paidUntil: day(-9), nextDueDate: day(-9) }), now).state).toBe('read_only');
+  });
+
+  it('shows nothing for a grandfathered workspace', () => {
+    expect(subscriptionAccess(ws({ isGrandfathered: true, paidUntil: null, nextDueDate: null, subscriptionStatus: 'EXPIRED' }), now).state).toBe('ok');
+  });
+
+  it('steps notices down 7 → 3 → 1', () => {
+    expect([8, 7, 5, 3, 2, 1, 0].map(noticeStep)).toEqual([null, 7, 7, 3, 3, 1, 1]);
   });
 });
