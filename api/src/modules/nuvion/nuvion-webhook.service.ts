@@ -78,7 +78,7 @@ export class NuvionWebhookService {
     if (outcome === 'REVERSED') {
       await this.notify(workspaceId, 'A payment was reversed', 'A vendor payment from Nuvion was returned. The line is no longer paid.', res.batchIds[0]);
     }
-    for (const batchId of res.batchIds) void this.sheets.syncBatch(workspaceId, batchId);
+    for (const batchId of res.batchIds) this.sheets.queueBatchSync(workspaceId, batchId);
   }
 
   private notify(workspaceId: string, title: string, body: string, batchId?: string) {

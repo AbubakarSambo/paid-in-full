@@ -24,7 +24,11 @@ export class SheetsApiError extends Error {
 const SCOPE = 'https://www.googleapis.com/auth/spreadsheets';
 const DEFAULT_TOKEN_URI = 'https://oauth2.googleapis.com/token';
 const API = 'https://sheets.googleapis.com/v4/spreadsheets';
-const TIMEOUT_MS = 20_000;
+const TIMEOUT_MS = 45_000;
+/** Tab / sheetId lookups are cached this long, so a burst of syncs doesn't re-read spreadsheet metadata each time. */
+const META_TTL_MS = 10 * 60_000;
+const RETRY_DELAYS_MS = [2_000, 5_000];
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 const b64url = (input: Buffer | string) =>
   Buffer.from(input).toString('base64').replace(/=+$/, '').replace(/\+/g, '-').replace(/\//g, '_');
@@ -53,6 +57,8 @@ export function a1(tab: string, range: string): string {
 export class GoogleSheetsClient {
   private readonly logger = new Logger(GoogleSheetsClient.name);
   private token: { value: string; expiresAt: number } | null = null;
+  private readonly tabsEnsured = new Map<string, number>();
+  private readonly sheetIds = new Map<string, { id: number; at: number }>();
 
   constructor(private readonly creds: ServiceAccountCredentials) {}
 
@@ -88,7 +94,26 @@ export class GoogleSheetsClient {
     return body.access_token;
   }
 
+  /**
+   * Retries Google's "slow down" answers (429/503: nothing was applied, safe for any method). A timeout is
+   * only retried for GETs: a timed-out append may still have landed, and retrying it would duplicate rows.
+   */
   private async request<T>(method: string, url: string, body?: unknown): Promise<T> {
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return await this.requestOnce<T>(method, url, body);
+      } catch (err) {
+        const status = err instanceof SheetsApiError ? err.status : undefined;
+        const timedOut = (err as Error)?.name === 'TimeoutError' || (err as Error)?.name === 'AbortError';
+        const retryable = status === 429 || status === 503 || (timedOut && method === 'GET');
+        if (!retryable || attempt >= RETRY_DELAYS_MS.length) throw err;
+        this.logger.warn(`Google Sheets ${method} failed (${status ?? 'timeout'}); retry ${attempt + 1}/${RETRY_DELAYS_MS.length}`);
+        await sleep(RETRY_DELAYS_MS[attempt]);
+      }
+    }
+  }
+
+  private async requestOnce<T>(method: string, url: string, body?: unknown): Promise<T> {
     const token = await this.accessToken();
     const res = await fetch(url, {
       method,
@@ -123,12 +148,16 @@ export class GoogleSheetsClient {
   }
 
   async ensureTab(spreadsheetId: string, tab: string): Promise<void> {
+    const cacheKey = `${spreadsheetId}|${tab}`;
+    if ((this.tabsEnsured.get(cacheKey) ?? 0) > Date.now()) return;
     const titles = await this.tabTitles(spreadsheetId);
-    if (titles.includes(tab)) return;
-    this.logger.log(`Creating tab "${tab}" in spreadsheet ${spreadsheetId}`);
-    await this.request('POST', `${API}/${encodeURIComponent(spreadsheetId)}:batchUpdate`, {
-      requests: [{ addSheet: { properties: { title: tab } } }],
-    });
+    if (!titles.includes(tab)) {
+      this.logger.log(`Creating tab "${tab}" in spreadsheet ${spreadsheetId}`);
+      await this.request('POST', `${API}/${encodeURIComponent(spreadsheetId)}:batchUpdate`, {
+        requests: [{ addSheet: { properties: { title: tab } } }],
+      });
+    }
+    this.tabsEnsured.set(cacheKey, Date.now() + META_TTL_MS);
   }
 
   async getValues(spreadsheetId: string, range: string): Promise<string[][]> {
@@ -177,11 +206,16 @@ export class GoogleSheetsClient {
   }
 
   async sheetIdOf(spreadsheetId: string, tab: string): Promise<number | null> {
+    const cacheKey = `${spreadsheetId}|${tab}`;
+    const hit = this.sheetIds.get(cacheKey);
+    if (hit && Date.now() - hit.at < META_TTL_MS) return hit.id;
     const meta = await this.request<{ sheets?: { properties: { sheetId: number; title: string } }[] }>(
       'GET',
       `${API}/${encodeURIComponent(spreadsheetId)}?fields=sheets.properties(sheetId,title)`,
     );
-    return meta.sheets?.find((s) => s.properties.title === tab)?.properties.sheetId ?? null;
+    const id = meta.sheets?.find((s) => s.properties.title === tab)?.properties.sheetId ?? null;
+    if (id != null) this.sheetIds.set(cacheKey, { id, at: Date.now() });
+    return id;
   }
 
   /** Sets the display format of cells. Rows are 1-based inclusive, columns 0-based. */

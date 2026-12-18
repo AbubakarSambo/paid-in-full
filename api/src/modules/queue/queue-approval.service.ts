@@ -239,7 +239,7 @@ export class QueueApprovalService {
         actorUserId: user.id,
       });
       // spec §9: append the new batch's rows to the Mastersheet (never throws)
-      if (result.batchId) void this.sheets.syncBatch(workspaceId, result.batchId);
+      if (result.batchId) this.sheets.queueBatchSync(workspaceId, result.batchId);
     }
     return result;
   }
