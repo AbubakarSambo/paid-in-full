@@ -13,7 +13,7 @@ function build({ legs = [{ status: 'SUCCESS' }], status = 'SUCCESS' } = {}) {
   };
   const ledger: any = { applyTransferOutcome: jest.fn().mockResolvedValue({ changed: 1, batchIds: ['b1'] }) };
   const notifications: any = { notify: jest.fn() };
-  const svc = new NuvionWebhookService(prisma, nuvion, ledger, notifications, { syncBatch: jest.fn() } as any);
+  const svc = new NuvionWebhookService(prisma, nuvion, ledger, notifications, { queueBatchSync: jest.fn() } as any);
   (svc as any).logger = { warn: jest.fn(), error: jest.fn() };
   const send = (event: string, data: object, secret = SECRET) => {
     const body = JSON.stringify({ event, data });

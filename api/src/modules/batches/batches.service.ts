@@ -544,7 +544,7 @@ export class BatchesService {
       return { item: updated, changes };
     });
     // spec §9: re-sync the sheet after a reclassify (never throws)
-    if (Object.keys(result.changes).length) void this.sheets.syncBatch(ws, batchId);
+    if (Object.keys(result.changes).length) this.sheets.queueBatchSync(ws, batchId);
     return result;
   }
 
