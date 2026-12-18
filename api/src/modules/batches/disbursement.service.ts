@@ -337,7 +337,7 @@ export class DisbursementService {
     await this.sendTransfers(workspaceId, plan, !fresh);
     const result = await this.resolveResult(workspaceId, plan);
     if (fresh) void this.notifyResult(workspaceId, result);
-    void this.sheets.syncBatch(workspaceId, batchId); // spec §9: sync on disbursement (never throws)
+    this.sheets.queueBatchSync(workspaceId, batchId); // spec §9: sync on disbursement (never throws)
     return { ...result, recovered: !fresh };
   }
 
@@ -723,7 +723,7 @@ export class DisbursementService {
       },
     });
     const resolved = await this.resolveLegs(legs);
-    void this.sheets.syncBatch(workspaceId, batchId);
+    this.sheets.queueBatchSync(workspaceId, batchId);
     return resolved;
   }
 

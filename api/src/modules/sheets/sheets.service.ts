@@ -1,5 +1,6 @@
 import { BadGatewayException, BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { Cron } from '@nestjs/schedule';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditLogService, AuditActor } from '../audit';
@@ -87,6 +88,12 @@ export interface ReconRow {
 
 const DEFAULT_TABS: Record<SheetsTargetName, string> = { batches: 'BATCHES', invoices: 'INVOICES' };
 const SYNCING_STALE_MS = 5 * 60_000;
+/** Batches pushed per sheet round-trip: small enough to finish inside the Google timeout, progress is saved per chunk. */
+const SYNC_CHUNK = 8;
+/** Events for the same workspace within this window are merged into one sync (payout webhooks arrive in bursts). */
+const QUEUE_DEBOUNCE_MS = 5_000;
+/** The retry sweep pushes at most this many batches per workspace per run, to stay well inside one cron interval. */
+const SWEEP_MAX_BATCHES = 40;
 
 const SPREADSHEET_RE = /\/spreadsheets\/d\/([a-zA-Z0-9-_]+)/;
 const APPS_SCRIPT_RE = /^https:\/\/script\.google(usercontent)?\.com\/.+\/exec(\?.*)?$/;
@@ -127,6 +134,8 @@ export class SheetsService {
   private readonly logger = new Logger(SheetsService.name);
   private client: GoogleSheetsClient | null | undefined;
   private readonly locks = new Map<string, Promise<unknown>>();
+  private readonly pending = new Map<string, { ids: Set<string>; timer: NodeJS.Timeout }>();
+  private sweeping = false;
 
   constructor(
     private readonly prisma: PrismaService,
@@ -145,13 +154,72 @@ export class SheetsService {
     }
   }
 
-  /** Upsert several batches in one sheet round-trip. Never throws. */
+  /**
+   * Fire-and-forget batch sync for event handlers (approval, payout webhooks…). Batch ids are collected per
+   * workspace for a few seconds and pushed together, so a webhook storm becomes one or two sheet syncs instead
+   * of one per event. Never throws; failures leave the batches flagged for the retry sweep.
+   */
+  queueBatchSync(workspaceId: string, batchId: string): void {
+    const entry = this.pending.get(workspaceId);
+    if (entry) {
+      entry.ids.add(batchId);
+      return;
+    }
+    const timer = setTimeout(() => {
+      const e = this.pending.get(workspaceId);
+      this.pending.delete(workspaceId);
+      if (e) void this.syncBatches(workspaceId, [...e.ids]);
+    }, QUEUE_DEBOUNCE_MS);
+    timer.unref?.();
+    this.pending.set(workspaceId, { ids: new Set([batchId]), timer });
+  }
+
+  /** Upsert batches in chunks (progress is saved per chunk, so a timeout doesn't undo earlier chunks). Never throws. */
   async syncBatches(workspaceId: string, batchIds: string[]): Promise<SheetsSyncResult> {
     if (batchIds.length === 0) return { ok: true, status: 'SKIPPED', rows: 0 };
+    const total: SheetsSyncResult = { ok: true, status: 'SYNCED', rows: 0, updated: 0, appended: 0 };
     try {
-      return await this.pushBatches(workspaceId, { id: { in: batchIds } });
+      for (let i = 0; i < batchIds.length; i += SYNC_CHUNK) {
+        const res = await this.pushBatches(workspaceId, { id: { in: batchIds.slice(i, i + SYNC_CHUNK) } });
+        if (!res.ok) return res.status === 'NOT_FOUND' && i > 0 ? total : res;
+        total.rows = (total.rows ?? 0) + (res.rows ?? 0);
+        total.updated = (total.updated ?? 0) + (res.updated ?? 0);
+        total.appended = (total.appended ?? 0) + (res.appended ?? 0);
+        if (res.status === 'NOT_CONFIGURED') return res;
+      }
+      return total;
     } catch (err) {
       return this.fail(workspaceId, 'batches', err);
+    }
+  }
+
+  /** Every 5 minutes: push batches still flagged unsynced (failed/timed-out earlier), oldest first, a bounded amount per run. */
+  @Cron('*/5 * * * *', { name: 'sheets-batches-sweep' })
+  async sweepUnsyncedBatches(): Promise<void> {
+    if (this.sweeping || this.mockMode) return;
+    this.sweeping = true;
+    try {
+      const groups = await this.prisma.batch.groupBy({
+        by: ['workspaceId'],
+        where: { syncedToSheets: false, payoutStatus: { not: 'CANCELLED' } },
+      });
+      for (const { workspaceId } of groups) {
+        const resolved = await this.resolveTarget(workspaceId, 'batches');
+        if (!resolved.ok) continue;
+        const batches = await this.prisma.batch.findMany({
+          where: { workspaceId, syncedToSheets: false, payoutStatus: { not: 'CANCELLED' } },
+          orderBy: [{ date: 'asc' }, { batchRef: 'asc' }],
+          take: SWEEP_MAX_BATCHES,
+          select: { id: true },
+        });
+        if (batches.length === 0) continue;
+        const res = await this.syncBatches(workspaceId, batches.map((b) => b.id));
+        this.logger.log(`Sheets sweep ${workspaceId}: ${res.status} (${batches.length} batch(es))${res.message ? ` — ${res.message}` : ''}`);
+      }
+    } catch (err) {
+      this.logger.error(`Sheets sweep failed: ${(err as Error).message}`);
+    } finally {
+      this.sweeping = false;
     }
   }
 
@@ -755,7 +823,7 @@ export class SheetsService {
       headers: { 'Content-Type': 'text/plain;charset=utf-8' },
       body: JSON.stringify(payload),
       redirect: 'follow',
-      signal: AbortSignal.timeout(30_000),
+      signal: AbortSignal.timeout(60_000),
     });
     const text = await res.text();
     if (!res.ok) throw new Error(`Apps Script returned HTTP ${res.status}`);
