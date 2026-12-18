@@ -737,7 +737,16 @@ function ResultView({ result, awaitingPollStopped, rail }: { result: DisburseRes
                   <span className="font-mono text-sm tabular-nums">{nairaExact(l.amount)}</span>
                 </div>
                 <p className={cn('text-xs font-semibold', st.cls)}>{l.label}</p>
-                {l.message && <p className="text-xs text-text-dim">{l.message}</p>}
+                {l.message && l.result === 'FAILED' && (
+                  <p className="mt-1 rounded-lg border border-red/30 bg-red/10 px-2 py-1.5 text-xs text-red">
+                    <span className="font-semibold">Reason: </span>
+                    {l.message}
+                  </p>
+                )}
+                {l.message && l.result !== 'FAILED' && <p className="text-xs text-text-dim">{l.message}</p>}
+                {l.result === 'AWAITING_CONFIRMATION' && (
+                  <p className="text-xs text-text-muted">The amount is held until {rail} confirms. If the transfer fails it is returned and the reason shows here.</p>
+                )}
                 {l.references.length > 0 && <p className="truncate font-mono text-[10px] text-text-muted">{l.references.join(' · ')}</p>}
               </div>
             </li>
