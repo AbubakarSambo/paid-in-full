@@ -302,6 +302,7 @@ model Workspace {
   customerSubscriptions CustomerSubscription[]
   settlementBatches     SettlementBatch[]
   subscription          WorkspaceSubscription?
+  pifCard               PifCard?
   notificationPrefs     NotificationPref[]
   pushSubscriptions     PushSubscription[]
   auditLogs             AuditLog[]
@@ -2005,4 +2006,23 @@ model MonnifyConnection {
   workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
 
   @@map("monnify_connections")
+}
+
+// Paid in Full's own fee, collected through Paystack (never used for client money).
+model PifCard {
+  workspaceId       String    @id @map("workspace_id")
+  authorizationCode String?   @map("authorization_code")
+  email             String?
+  cardLast4         String?   @map("card_last4")
+  cardBrand         String?   @map("card_brand")
+  autoRenew         Boolean   @default(false) @map("auto_renew")
+  // A renewal charge whose outcome is not known yet. Nothing new is charged while this is set.
+  pendingReference  String?   @map("pending_reference")
+  lastAttemptAt     DateTime? @map("last_attempt_at")
+  createdAt         DateTime  @default(now()) @map("created_at")
+  updatedAt         DateTime  @updatedAt @map("updated_at")
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@map("pif_cards")
 }

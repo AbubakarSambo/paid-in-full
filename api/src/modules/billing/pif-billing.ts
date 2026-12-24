@@ -123,16 +123,18 @@ export interface PifCoverageInput {
   setupFeePaid: boolean;
   /** Used when there is no plan (the workspace's own monthly amount, else the amount itself). */
   fallbackMonthly: number;
+  /** The price agreed with this client; it wins over the plan's list price. */
+  agreedMonthly?: number | null;
 }
 
 /**
  * How many months a subscription payment buys, ported from Lovable's billing-collection rules:
  * a payment first covers an unpaid setup fee (when it is large enough), the remainder buys the prepay
- * bundle if it reaches `prepayMonthly * prepayMonths`, otherwise whole months at the plan's monthly price
- * (at least one).
+ * bundle if it reaches `prepayMonthly * prepayMonths`, otherwise whole months at the client's agreed price
+ * (else the plan's). Less than one month's price buys nothing: it is recorded but extends nothing.
  */
 export function pifPaymentCoverage(i: PifCoverageInput) {
-  const monthly = i.plan ? i.plan.monthly : i.fallbackMonthly;
+  const monthly = i.agreedMonthly || (i.plan ? i.plan.monthly : i.fallbackMonthly);
   let remaining = i.amount;
   let coversSetup = false;
   if (i.plan && i.plan.setupFee > 0 && !i.setupFeePaid && i.amount >= i.plan.setupFee) {
@@ -143,7 +145,23 @@ export function pifPaymentCoverage(i: PifCoverageInput) {
   if (i.plan && i.plan.prepayMonths > 0 && i.plan.prepayMonthly > 0 && remaining >= i.plan.prepayMonthly * i.plan.prepayMonths) {
     months = i.plan.prepayMonths;
   } else if (monthly > 0) {
-    months = Math.max(1, Math.floor(remaining / monthly));
+    months = Math.floor(remaining / monthly);
   }
   return { months, coversSetup };
+}
+
+/** What a card payment charges for one month: the agreed price, else the plan's. Null = not payable online. */
+export function pifMonthlyPrice(agreed: number | null, planMonthly: number | null): number | null {
+  const price = agreed || planMonthly || 0;
+  return price > 0 ? price : null;
+}
+
+/** Automatic renewal runs from the day before the due date until the workspace would be paused. */
+export function isCardRenewalDue(ws: PifDueFields, now = new Date()): boolean {
+  if (ws.status !== WorkspaceStatus.ACTIVE && ws.status !== WorkspaceStatus.TRIAL) return false;
+  const { nextDue } = pifDueInfo(ws, now);
+  if (!nextDue) return false;
+  const soon = new Date(now.getTime() + DAY);
+  if (ws.paidUntil && ws.paidUntil > soon) return false;
+  return nextDue <= soon && now.getTime() - nextDue.getTime() <= PIF_GRACE_DAYS * DAY;
 }

@@ -11,6 +11,7 @@ import { usePermissions } from '@/lib/permissions'
 import { copyText, naira } from '@/components/layout/shellStore'
 import { Chip } from '@/components/layout/Dropdown'
 import { SectionCard, Stat, ymd } from '../SectionCard'
+import SubscriptionCard from './SubscriptionCard'
 
 /** §5.10 #17 Your Paid In Full subscription. */
 export default function Subscription() {
@@ -56,8 +57,10 @@ export default function Subscription() {
             <p className="rounded-lg border border-orange/30 bg-orange/10 px-3 py-2 text-sm text-orange">Payment is overdue. The workspace will be paused on {ymd(sub.graceEndsAt)} if it isn't paid.</p>
           )}
 
+          <SubscriptionCard isAdmin={isAdmin} />
+
           <div className="rounded-xl border border-border p-4">
-            <p className="text-sm font-bold text-foreground">How to pay</p>
+            <p className="text-sm font-bold text-foreground">Pay by bank transfer</p>
             {sub.billingAccount ? (
               <div className="mt-2 flex flex-wrap items-center justify-between gap-3">
                 <div>

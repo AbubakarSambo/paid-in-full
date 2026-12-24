@@ -30,6 +30,12 @@ export const googleConfig = registerAs('google', () => ({
   frontendUrl: process.env.FRONTEND_URL || 'http://localhost:5173',
 }));
 
+// Paystack — Paid in Full's own subscription fee only. Client money never goes through it.
+export const paystackConfig = registerAs('paystack', () => ({
+  secretKey: process.env.PAYSTACK_SECRET_KEY,
+  baseUrl: process.env.PAYSTACK_BASE_URL || 'https://api.paystack.co',
+}));
+
 // Monnify — Nigerian payout/collections rail. Disbursement (batch payouts) and reserved-account
 // collections both live on api.monnify.com; sandbox is sandbox.monnify.com. Outbound calls for
 // disbursement require the platform's Monnify contract IP to be whitelisted, which Railway does
