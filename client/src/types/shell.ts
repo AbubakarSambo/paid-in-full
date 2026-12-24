@@ -189,6 +189,13 @@ export interface ManualPaymentPayload {
   note?: string
 }
 
+export interface PifCardOptions {
+  available: boolean
+  amount: number | null
+  card: { brand: string | null; last4: string | null } | null
+  autoRenew: boolean
+}
+
 export interface PifSubscription {
   access: SubscriptionAccess
   tier: string | null

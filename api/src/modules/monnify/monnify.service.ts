@@ -552,6 +552,7 @@ export class MonnifyService {
       await this.handleCollectionResult({
         transactionReference: t.reference,
         amount: t.settlementAmount ?? t.amount,
+        grossAmount: t.amount,
         accountReference,
         payerName: t.payerName ?? undefined,
         payerAccountNumber: t.payerAccountNumber ?? undefined,
@@ -860,6 +861,7 @@ export class MonnifyService {
         transactionReference,
         paymentReference,
         amount: creditAmount,
+        grossAmount: confirmedAmount,
         accountReference: data.product?.reference ?? data.accountReference,
         accountNumber: data.destinationAccountInformation?.accountNumber ?? data.destinationAccountNumber,
         payerName: src?.accountName ?? data.customer?.name ?? data.sourceAccountName,
@@ -901,6 +903,8 @@ export class MonnifyService {
     transactionReference?: string;
     paymentReference?: string;
     amount: number;
+    /** What the payer sent, before Monnify's fee. Our own fee is measured on this. */
+    grossAmount?: number;
     accountReference?: string;
     /** Destination account number: Lovable resolved the workspace by this, so it is the fallback when the payload has no product reference. */
     accountNumber?: string;
@@ -947,7 +951,7 @@ export class MonnifyService {
       const billing = this.moduleRef.get(BillingService, { strict: false });
       await billing.recordPifPayment(
         billingWs.id,
-        params.amount,
+        params.grossAmount ?? params.amount,
         params.transactionReference ?? params.paymentReference!,
         params.paidAt ?? new Date(),
         null,

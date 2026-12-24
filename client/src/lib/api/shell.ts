@@ -13,6 +13,7 @@ import type {
   Member,
   NotificationChannel,
   NotificationPrefs,
+  PifCardOptions,
   PifSubscription,
   PinStatus,
   PlatformTeamMember,
@@ -163,6 +164,11 @@ export const sheetsShellApi = {
 export const pifBillingApi = {
   get: () => data(api.get<PifSubscription>('/billing/pif-subscription')),
   provisionAccount: (p: { bvn?: string; nin?: string }) => data(api.post<PifSubscription>('/billing/pif-subscription/account', p)),
+  card: () => data(api.get<PifCardOptions>('/billing/pif-subscription/card')),
+  checkout: (autoRenew: boolean) => data(api.post<{ paymentUrl: string; reference: string }>('/billing/pif-subscription/checkout', { autoRenew })),
+  verify: (reference: string) => data(api.post<{ paid: boolean }>('/billing/pif-subscription/verify', { reference })),
+  setAutoRenew: (enabled: boolean) => data(api.patch<PifCardOptions>('/billing/pif-subscription/card', { enabled })),
+  removeCard: () => data(api.delete<PifCardOptions>('/billing/pif-subscription/card')),
 }
 
 export const superAdminApi = {
