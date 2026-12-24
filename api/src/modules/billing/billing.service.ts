@@ -193,9 +193,16 @@ export class BillingService {
         : null,
       setupFeePaid: !!ws.subscription?.setupFeePaidAt,
       fallbackMonthly: ws.monthlyAmount ? Number(ws.monthlyAmount) : amount,
+      agreedMonthly: ws.monthlyAmount ? Number(ws.monthlyAmount) : null,
     });
     const base = ws.paidUntil && ws.paidUntil > paidAt ? ws.paidUntil : paidAt;
-    const paidUntil = addMonths(base, months);
+    // Short of a month (and not a setup fee): keep the record of the money, extend nothing.
+    if (months === 0 && !coversSetup) {
+      await this.prisma.billingPayment.create({ data: { workspaceSubscriptionId: subscriptionId, amount, monnifyReference: reference, paidAt } });
+      await this.audit.record(workspaceId, actorId ?? null, 'billing.payment_recorded', reference, { amount, months, short: true });
+      return this.getPifSubscription(workspaceId);
+    }
+    const paidUntil = months > 0 ? addMonths(base, months) : base;
     const status = ws.status === WorkspaceStatus.PAUSED || ws.status === WorkspaceStatus.TRIAL || ws.status === WorkspaceStatus.LEAD ? WorkspaceStatus.ACTIVE : ws.status;
 
     await this.prisma.$transaction([
@@ -210,7 +217,7 @@ export class BillingService {
       amount,
       months,
       paidUntil,
-      ...(manual && { manual: true, method: manual.method ?? null, note: manual.note ?? null }),
+      ...(manual && { manual: manual.method !== 'paystack', method: manual.method ?? null, note: manual.note ?? null }),
     });
     return this.getPifSubscription(workspaceId);
   }

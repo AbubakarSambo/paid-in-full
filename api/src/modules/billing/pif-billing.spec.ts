@@ -1,12 +1,17 @@
-import { isSubscriptionExpired, noticeStep, pifPaymentCoverage, subscriptionAccess } from './pif-billing';
+import { isCardRenewalDue, isSubscriptionExpired, noticeStep, pifMonthlyPrice, pifPaymentCoverage, subscriptionAccess } from './pif-billing';
 
 const managed = { monthly: 60_000, setupFee: 0, prepayMonths: 6, prepayMonthly: 55_000 };
 const standalone = { monthly: 0, setupFee: 1_200_000, prepayMonths: 12, prepayMonthly: 0 };
 
 describe('pifPaymentCoverage (Lovable billing-collection rules)', () => {
-  it('buys whole months at the plan price, at least one', () => {
+  it('buys whole months at the plan price; less than a month buys nothing', () => {
     expect(pifPaymentCoverage({ amount: 180_000, plan: managed, setupFeePaid: false, fallbackMonthly: 1 })).toEqual({ months: 3, coversSetup: false });
-    expect(pifPaymentCoverage({ amount: 10_000, plan: managed, setupFeePaid: false, fallbackMonthly: 1 }).months).toBe(1);
+    expect(pifPaymentCoverage({ amount: 10_000, plan: managed, setupFeePaid: false, fallbackMonthly: 1 }).months).toBe(0);
+  });
+
+  it("uses the client's agreed price over the plan's list price", () => {
+    expect(pifPaymentCoverage({ amount: 45_000, plan: managed, setupFeePaid: false, fallbackMonthly: 1, agreedMonthly: 45_000 }).months).toBe(1);
+    expect(pifPaymentCoverage({ amount: 1_967.75, plan: null, setupFeePaid: false, fallbackMonthly: 45_000 }).months).toBe(0);
   });
 
   it('buys the prepay bundle when the amount reaches prepayMonthly x prepayMonths (a discount over 6 x 60k)', () => {
@@ -25,7 +30,7 @@ describe('pifPaymentCoverage (Lovable billing-collection rules)', () => {
     expect(pifPaymentCoverage({ amount: 1_200_000, plan: standalone, setupFeePaid: false, fallbackMonthly: 1 })).toEqual({ months: 1, coversSetup: true });
   });
 
-  it('without a plan row, falls back to the workspace amount (never zero months)', () => {
+  it('without a plan row, falls back to the workspace amount', () => {
     expect(pifPaymentCoverage({ amount: 120_000, plan: null, setupFeePaid: false, fallbackMonthly: 60_000 }).months).toBe(2);
   });
 });
@@ -66,5 +71,28 @@ describe('subscription access (banner, notices and the read-only guard share one
 
   it('steps notices down 7 → 3 → 1', () => {
     expect([8, 7, 5, 3, 2, 1, 0].map(noticeStep)).toEqual([null, 7, 7, 3, 3, 1, 1]);
+  });
+});
+
+describe('card renewal', () => {
+  const now = new Date('2026-12-15T05:00:00Z');
+  const day = (n: number) => new Date(now.getTime() + n * 86_400_000);
+  const ws = (due: number, p: Record<string, unknown> = {}) =>
+    ({ status: 'ACTIVE', paidUntil: day(due), nextDueDate: day(due), trialEndDate: null, ...p }) as any;
+
+  it('charges from the day before the due date to the end of the grace period, and not outside it', () => {
+    expect([2, 1, 0, -3, -7, -8].map((d) => isCardRenewalDue(ws(d), now))).toEqual([false, true, true, true, true, false]);
+  });
+
+  it('never charges a paused or dead client, or one already paid ahead', () => {
+    expect(isCardRenewalDue(ws(0, { status: 'PAUSED' }), now)).toBe(false);
+    expect(isCardRenewalDue(ws(0, { status: 'DEAD' }), now)).toBe(false);
+    expect(isCardRenewalDue(ws(0, { paidUntil: day(30) }), now)).toBe(false);
+  });
+
+  it('prices a month from the agreed amount, then the plan, else not payable', () => {
+    expect(pifMonthlyPrice(45_000, 60_000)).toBe(45_000);
+    expect(pifMonthlyPrice(null, 49_000)).toBe(49_000);
+    expect(pifMonthlyPrice(null, 0)).toBeNull();
   });
 });
