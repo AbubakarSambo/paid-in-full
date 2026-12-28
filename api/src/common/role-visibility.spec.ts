@@ -1,5 +1,5 @@
 import { Reflector } from '@nestjs/core';
-import { ForbiddenException } from '@nestjs/common';
+import { ForbiddenException, RequestMethod } from '@nestjs/common';
 import { CapabilityGuard } from './guards/capability.guard';
 import { Role } from './decorators/roles.decorator';
 import { BatchesController } from '../modules/batches/batches.controller';
@@ -39,7 +39,7 @@ async function allowed(cls: any, method: string, role: Role, isBiller = false): 
 }
 
 const READS: [string, any, string[], Role[]][] = [
-  ['batches', BatchesController, ['list', 'exportReceipts', 'findOne', 'whatsapp'], [...COMPANY, PROCUREMENT]],
+  ['batches', BatchesController, ['list', 'exportReceipts', 'findOne', 'whatsapp'], [...COMPANY, PROCUREMENT, POSTER]],
   ['queue', QueueController, ['lanes', 'rejected', 'findOne', 'listAttachments', 'listComments'], [...COMPANY, PROCUREMENT, POSTER]],
   ['recurring', RecurringController, ['list'], [...COMPANY, PROCUREMENT, POSTER]],
   ['vendor register', VendorsController, ['tags', 'missingInfo', 'exportCsv', 'exportPdf', 'findOne'], [...COMPANY, PROCUREMENT, POSTER]],
@@ -64,11 +64,14 @@ describe('role visibility', () => {
   });
 
   it('covers every batch route, and actions keep their own capability', async () => {
-    const routes = Object.getOwnPropertyNames(BatchesController.prototype).filter((m) => Reflect.hasMetadata('path', (BatchesController.prototype as any)[m]));
+    const routes = Object.getOwnPropertyNames(BatchesController.prototype).filter((m) => m !== 'constructor' && Reflect.hasMetadata('path', (BatchesController.prototype as any)[m]));
     expect(routes.length).toBeGreaterThan(15);
-    for (const m of routes) for (const r of [REQUESTER, POSTER]) expect([m, r, await allowed(BatchesController, m, r)]).toEqual([m, r, false]);
-    expect(await allowed(BatchesController, 'disburse', PROCUREMENT)).toBe(false);
-    expect(await allowed(BatchesController, 'cancel', PROCUREMENT)).toBe(false);
+    for (const m of routes) {
+      expect([m, await allowed(BatchesController, m, REQUESTER)]).toEqual([m, false]);
+      // Posters and procurement can look at batches but not act on them.
+      const isRead = Reflect.getMetadata('method', (BatchesController.prototype as any)[m]) === RequestMethod.GET;
+      for (const r of [POSTER, PROCUREMENT]) expect([m, r, await allowed(BatchesController, m, r)]).toEqual([m, r, isRead]);
+    }
     expect(await allowed(BatchesController, 'cancel', APPROVER)).toBe(true);
     expect(await allowed(BatchesController, 'disburse', PAYER)).toBe(true);
   });
@@ -135,7 +138,8 @@ describe('role visibility', () => {
     };
     expect(await whereFor(APPROVER)).toBe('{"workspaceId":"w"}');
     expect(await whereFor(REQUESTER)).toBe('{"workspaceId":"w","OR":[{"userId":"me"},{"entityType":"requisition","entityId":{"in":["r1"]}}]}');
-    expect(await whereFor(POSTER)).not.toMatch(/batch|wallet|budget/);
+    expect(await whereFor(POSTER)).toMatch(/batch\./);
+    expect(await whereFor(POSTER)).not.toMatch(/wallet|budget/);
     expect(await whereFor(PROCUREMENT)).toMatch(/batch\./);
   });
 });

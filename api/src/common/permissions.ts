@@ -84,7 +84,7 @@ export const canClientSetup = (s: PermissionSubject | null | undefined) =>
 
 // ─── Visibility ───────────────────────────────────────────────────────────
 // What a role can SEE follows the payment flow (requisition → procurement → queue → batches), not the
-// hierarchy above: a poster can do more than procurement, but doesn't see batches. Exact role sets, so a
+// hierarchy above: a viewer can do less than a poster, but sees the wallet and reports. Exact role sets, so a
 // new role sees nothing until it is listed. Requesters keep their own requisitions and the form pick-lists.
 const COMPANY_VIEWERS: Role[] = [Role.VIEWER, Role.APPROVER, Role.PAYER, Role.ADMIN];
 
@@ -95,8 +95,8 @@ function seenBy(subject: PermissionSubject | null | undefined, roles: Role[]): b
 
 /** The payment queue, its comments and recurring payments. */
 export const canSeeQueue = (s: PermissionSubject | null | undefined) => seenBy(s, [...COMPANY_VIEWERS, Role.PROCUREMENT, Role.POSTER]);
-/** Batches, payouts and payment receipts. */
-export const canSeeBatches = (s: PermissionSubject | null | undefined) => seenBy(s, [...COMPANY_VIEWERS, Role.PROCUREMENT]);
+/** Batches, payouts and payment receipts. Posters and procurement look only; actions need their own capability. */
+export const canSeeBatches = (s: PermissionSubject | null | undefined) => seenBy(s, [...COMPANY_VIEWERS, Role.PROCUREMENT, Role.POSTER]);
 /** Full vendor register (bank details, exports). Others get names only, for pickers. */
 export const canSeeVendors = (s: PermissionSubject | null | undefined) => seenBy(s, [...COMPANY_VIEWERS, Role.PROCUREMENT, Role.POSTER]);
 /** Company-wide money and setup: reports, budgets, wallet, WHT ledger, team list, workspace settings. */
