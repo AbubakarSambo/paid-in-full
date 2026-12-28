@@ -30,7 +30,7 @@ function readView(): 'grid' | 'list' {
 
 export default function VendorsPage() {
   const qc = useQueryClient()
-  const { canPost, isAdmin } = usePermissions()
+  const { canPost } = usePermissions()
   const [view, setView] = useState<'grid' | 'list'>(readView)
   const [search, setSearch] = useState('')
   const [debounced, setDebounced] = useState('')
@@ -171,7 +171,7 @@ export default function VendorsPage() {
                 setEditing(v)
                 setDialogOpen(true)
               }}
-              onDelete={isAdmin ? () => setDeleting(v) : undefined}
+              onDelete={canPost ? () => setDeleting(v) : undefined}
             />
           ))}
         </div>
@@ -216,7 +216,7 @@ export default function VendorsPage() {
                     </div>
                   </td>
                   <td className="px-3 py-2 text-right">
-                    {isAdmin && (
+                    {canPost && (
                       <button
                         className="text-xs text-red hover:underline"
                         onClick={(e) => {
@@ -257,7 +257,7 @@ export default function VendorsPage() {
         isLoading={deleteBusy}
         isDangerous
         title="Delete vendor?"
-        description={`Delete ${deleting?.name ?? ''}? Vendors with payment history are deactivated instead, so past records stay intact.`}
+        description={`Delete ${deleting?.name ?? ''}? Vendors with payment history are deactivated instead, so past records stay intact. Payments already in the queue stay there.`}
         confirmText="Delete"
       />
       <CsvUploadDialog
