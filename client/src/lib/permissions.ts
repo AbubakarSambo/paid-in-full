@@ -45,7 +45,7 @@ export const canInvoice = (role?: string | null, isBiller?: boolean) => !!isBill
 const sees = (role: string | null | undefined, roles: WorkspaceRole[]) => !!role && roles.includes(role.toUpperCase() as WorkspaceRole)
 const COMPANY_VIEWERS: WorkspaceRole[] = ['VIEWER', 'APPROVER', 'PAYER', 'ADMIN']
 export const canSeeCompany = (role?: string | null) => sees(role, COMPANY_VIEWERS)
-export const canSeeBatches = (role?: string | null) => sees(role, [...COMPANY_VIEWERS, 'PROCUREMENT'])
+export const canSeeBatches = (role?: string | null) => sees(role, [...COMPANY_VIEWERS, 'PROCUREMENT', 'POSTER'])
 export const canSeeQueue = (role?: string | null) => sees(role, [...COMPANY_VIEWERS, 'PROCUREMENT', 'POSTER'])
 export const canSeeVendors = canSeeQueue
 
