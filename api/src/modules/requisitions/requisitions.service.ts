@@ -108,6 +108,19 @@ export class RequisitionsService {
     return !(await this.procurement.isAssignedApprover(user.workspaceId, user.id));
   }
 
+  /** Requesters see which registered vendor they picked, not its bank details. Details typed for an unregistered vendor stay visible. */
+  private withoutBankDetails<T extends Requisition & { vendor?: { id: string; name: string } | null }>(req: T) {
+    if (!req.vendorId) return req;
+    return {
+      ...req,
+      vendor: req.vendor && { id: req.vendor.id, name: req.vendor.name },
+      vendorBank: null,
+      vendorBankCode: null,
+      vendorAcctNo: null,
+      vendorAcctName: null,
+    };
+  }
+
   private isOwner(req: Pick<Requisition, 'requestedById'>, user: CurrentUserData) {
     return req.requestedById === user.id;
   }
@@ -188,6 +201,8 @@ export class RequisitionsService {
       if (isNewVendor) {
         data.isNewVendor = true;
         data.vendorId = null;
+        // Moving off a registered vendor: its bank details must not carry over to the new one.
+        if (existing?.vendorId) Object.assign(data, { vendorBank: null, vendorBankCode: null, vendorAcctNo: null, vendorAcctName: null });
         if (dto.vendorName !== undefined) data.vendorName = dto.vendorName.trim();
       } else if (dto.vendorId) {
         const vendor = await client.vendor.findFirst({ where: { id: dto.vendorId, workspaceId } });
@@ -273,9 +288,10 @@ export class RequisitionsService {
   async list(user: CurrentUserData, query: RequisitionQueryDto) {
     const { workspaceId } = user;
     const { page = 1, limit = 20, filter = 'open', search } = query;
+    const ownOnly = await this.ownOnly(user);
     const base: Prisma.RequisitionWhereInput = {
       workspaceId,
-      ...((await this.ownOnly(user)) && { requestedById: user.id }),
+      ...(ownOnly && { requestedById: user.id }),
     };
     const q = search?.trim();
     if (q) {
@@ -313,7 +329,7 @@ export class RequisitionsService {
     );
 
     const approvals = await this.procurement.approvalState(workspaceId, items, user.id);
-    const withApproval = items.map((r) => ({ ...r, approval: approvals.get(r.id) ?? null }));
+    const withApproval = items.map((r) => ({ ...(ownOnly ? this.withoutBankDetails(r) : r), approval: approvals.get(r.id) ?? null }));
     return { ...paginate(withApproval, total, page, limit), counts };
   }
 
@@ -321,7 +337,7 @@ export class RequisitionsService {
     const req = await this.load(user.workspaceId, id, user);
     const attachments = await this.attachments.listByGroup(user.workspaceId, req.attachmentGroupId);
     const approval = (await this.procurement.approvalState(user.workspaceId, [req], user.id)).get(req.id) ?? null;
-    return { ...req, attachments, approval };
+    return { ...((await this.ownOnly(user)) ? this.withoutBankDetails(req) : req), attachments, approval };
   }
 
   // ─── writes (requester) ────────────────────────────────────────────────
@@ -391,11 +407,12 @@ export class RequisitionsService {
       return out;
     });
     if (dto.submit) await this.submit(user, ids[0], { wholeBundle: true });
-    return this.prisma.requisition.findMany({
+    const rows = await this.prisma.requisition.findMany({
       where: { workspaceId, bundleId },
       include: DETAIL_INCLUDE,
       orderBy: { createdAt: 'asc' },
     });
+    return (await this.ownOnly(user)) ? rows.map((r) => this.withoutBankDetails(r)) : rows;
   }
 
   async update(user: CurrentUserData, id: string, dto: UpdateRequisitionDto) {

@@ -5,6 +5,8 @@ import { BadRequestException, Injectable, Logger, NotFoundException } from '@nes
 import { v2 as cloudinary, UploadApiResponse } from 'cloudinary';
 import type { Response } from 'express';
 import { PrismaService } from '../prisma/prisma.service';
+import { CurrentUserData, canSeeQueue } from '../../common';
+import { APPROVAL_ROLES } from '../requisitions/procurement-rules';
 
 /** The subset of Express.Multer.File we use (no @types/multer in this repo). */
 export interface UploadedFileLike {
@@ -134,10 +136,21 @@ export class QueueAttachmentsService {
     return { success: true };
   }
 
-  /** Streams a local file or redirects to the Cloudinary URL. Scoped to the caller's workspace. */
-  async download(workspaceId: string, attachmentId: string, res: Response): Promise<void> {
-    const att = await this.prisma.queueItemAttachment.findFirst({ where: { id: attachmentId, workspaceId } });
-    if (!att) throw new NotFoundException('Attachment not found');
+  /**
+   * Requesters only open files on their own requisitions, unless they were assigned an approval
+   * responsibility (same rule as RequisitionsService.ownOnly).
+   */
+  private async canDownload(user: CurrentUserData, attachmentGroupId: string | null): Promise<boolean> {
+    if (canSeeQueue(user)) return true;
+    const { workspaceId, id: userId } = user;
+    if (attachmentGroupId && (await this.prisma.requisition.count({ where: { workspaceId, attachmentGroupId, requestedById: userId } })) > 0) return true;
+    return (await this.prisma.procurementApprover.count({ where: { workspaceId, userId, approvalRole: { in: [...APPROVAL_ROLES] } } })) > 0;
+  }
+
+  /** Streams a local file or redirects to the Cloudinary URL. Scoped to the caller's workspace and role. */
+  async download(user: CurrentUserData, attachmentId: string, res: Response): Promise<void> {
+    const att = await this.prisma.queueItemAttachment.findFirst({ where: { id: attachmentId, workspaceId: user.workspaceId } });
+    if (!att || !(await this.canDownload(user, att.attachmentGroupId))) throw new NotFoundException('Attachment not found');
     if (att.storagePath.startsWith('local:')) {
       const full = path.resolve(this.uploadRoot, att.storagePath.slice(6));
       if (!full.startsWith(this.uploadRoot) || !fs.existsSync(full)) throw new NotFoundException('File missing from storage');

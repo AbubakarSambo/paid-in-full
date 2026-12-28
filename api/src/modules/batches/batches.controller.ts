@@ -25,6 +25,8 @@ import {
 @ApiTags('Batches')
 @ApiBearerAuth()
 @Controller('batches')
+// Reads need batch visibility; actions below override this with their own capability.
+@RequireCapability(Capability.SEE_BATCHES)
 export class BatchesController {
   constructor(
     private readonly batches: BatchesService,

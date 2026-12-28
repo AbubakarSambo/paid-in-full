@@ -5,7 +5,7 @@ import { Toaster } from 'sonner'
 import { queryClient } from '@/lib/queryClient'
 import { ErrorBoundary } from '@/components/ErrorBoundary'
 import { AppShell } from '@/components/layout/AppShell'
-import { PageLoader, RequirePlatform, RequireSession, RootRedirect, TabGate } from '@/components/layout/guards'
+import { HomeRedirect, PageLoader, RequirePlatform, RequireSession, RootRedirect, TabGate } from '@/components/layout/guards'
 import { useShellUi } from '@/components/layout/shellStore'
 
 // Public / auth
@@ -70,7 +70,7 @@ function App() {
                   }
                 />
                 <Route path="/app" element={<AppShell />}>
-                  <Route index element={<Navigate to="queue" replace />} />
+                  <Route index element={<HomeRedirect />} />
                   <Route
                     path="requisitions"
                     element={
@@ -79,12 +79,12 @@ function App() {
                       </TabGate>
                     }
                   />
-                  <Route path="queue" element={<QueuePage />} />
-                  <Route path="batches" element={<BatchesPage />} />
-                  <Route path="vendors" element={<VendorsPage />} />
-                  <Route path="stock" element={<StockPage />} />
-                  <Route path="reports" element={<ReportsPage />} />
-                  <Route path="budgets" element={<BudgetsPage />} />
+                  <Route path="queue" element={<TabGate tab="queue"><QueuePage /></TabGate>} />
+                  <Route path="batches" element={<TabGate tab="batches"><BatchesPage /></TabGate>} />
+                  <Route path="vendors" element={<TabGate tab="vendors"><VendorsPage /></TabGate>} />
+                  <Route path="stock" element={<TabGate tab="stock"><StockPage /></TabGate>} />
+                  <Route path="reports" element={<TabGate tab="reports"><ReportsPage /></TabGate>} />
+                  <Route path="budgets" element={<TabGate tab="budgets"><BudgetsPage /></TabGate>} />
                   <Route
                     path="invoices"
                     element={
@@ -93,14 +93,14 @@ function App() {
                       </TabGate>
                     }
                   />
-                  <Route path="users" element={<UsersPage />} />
+                  <Route path="users" element={<TabGate tab="users"><UsersPage /></TabGate>} />
                   <Route path="settings" element={<SettingsPage />} />
-                  <Route path="*" element={<Navigate to="queue" replace />} />
+                  <Route path="*" element={<HomeRedirect />} />
                 </Route>
               </Route>
 
               {/* Legacy flat routes from the first port */}
-              <Route path="/dashboard" element={<LegacyRedirect to="/app/queue" />} />
+              <Route path="/dashboard" element={<LegacyRedirect to="/app" />} />
               <Route path="/customers" element={<LegacyRedirect to="/app/invoices" />} />
               <Route path="/batches/:id" element={<LegacyBatchRedirect />} />
               <Route path="/settings/*" element={<LegacyRedirect to="/app/settings" />} />

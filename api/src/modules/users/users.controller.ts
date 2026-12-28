@@ -43,7 +43,7 @@ export class ProfileController {
   }
 }
 
-/** Spec §5.9 Users tab. Everyone can view; every write is admin-only. */
+/** Spec §5.9 Users tab. Roles with company-wide visibility can view; every write is admin-only. */
 @ApiTags('Users')
 @Controller('users')
 export class UsersController {
@@ -59,14 +59,14 @@ export class UsersController {
   }
 
   @Get()
-  @RequireCapability(Capability.VIEW)
+  @RequireCapability(Capability.SEE_COMPANY)
   list(@CurrentUser() user: CurrentUserData) {
     return this.members.list(user.workspaceId);
   }
 
   /** Legacy alias of GET /users. */
   @Get('workspace-members')
-  @RequireCapability(Capability.VIEW)
+  @RequireCapability(Capability.SEE_COMPANY)
   listWorkspaceMembers(@CurrentUser() user: CurrentUserData) {
     return this.members.list(user.workspaceId);
   }

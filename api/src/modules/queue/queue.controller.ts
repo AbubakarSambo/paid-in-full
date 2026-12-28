@@ -49,12 +49,14 @@ export class QueueController {
   // ─── Read (static routes first, before :id) ────────────────────────────────
 
   @Get()
+  @RequireCapability(Capability.SEE_QUEUE)
   @ApiOperation({ summary: 'Pending queue grouped into category lanes, with toolbar counts' })
   lanes(@CurrentUser('workspaceId') workspaceId: string, @Query() query: QueueQueryDto) {
     return this.queueService.lanes(workspaceId, query);
   }
 
   @Get('rejected')
+  @RequireCapability(Capability.SEE_QUEUE)
   rejected(@CurrentUser('workspaceId') workspaceId: string, @Query() query: QueueQueryDto) {
     return this.queueService.listRejected(workspaceId, query);
   }
@@ -69,11 +71,11 @@ export class QueueController {
 
   @Get('attachments/:attachmentId/download')
   download(
-    @CurrentUser('workspaceId') workspaceId: string,
+    @CurrentUser() user: CurrentUserData,
     @Param('attachmentId', ParseUUIDPipe) attachmentId: string,
     @Res() res: Response,
   ) {
-    return this.attachments.download(workspaceId, attachmentId, res);
+    return this.attachments.download(user, attachmentId, res);
   }
 
   // ─── Create ───────────────────────────────────────────────────────────────
@@ -183,6 +185,7 @@ export class QueueController {
   // ─── Single item ──────────────────────────────────────────────────────────
 
   @Get(':id')
+  @RequireCapability(Capability.SEE_QUEUE)
   findOne(@CurrentUser('workspaceId') workspaceId: string, @Param('id', ParseUUIDPipe) id: string) {
     return this.queueService.findOne(workspaceId, id);
   }
@@ -220,6 +223,7 @@ export class QueueController {
   }
 
   @Get(':id/attachments')
+  @RequireCapability(Capability.SEE_QUEUE)
   async listAttachments(@CurrentUser('workspaceId') workspaceId: string, @Param('id', ParseUUIDPipe) id: string) {
     const item = await this.queueService.findOne(workspaceId, id);
     return item.attachments;
@@ -240,6 +244,7 @@ export class QueueController {
   }
 
   @Get(':id/comments')
+  @RequireCapability(Capability.SEE_QUEUE)
   listComments(@CurrentUser('workspaceId') workspaceId: string, @Param('id', ParseUUIDPipe) id: string) {
     return this.queueService.listComments(workspaceId, id);
   }

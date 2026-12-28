@@ -19,6 +19,6 @@ export class ActivityController {
   @Get('activity')
   @RequireCapability(Capability.VIEW)
   feed(@CurrentUser() user: CurrentUserData, @Query('limit') limit?: string) {
-    return this.activity.feed(user.workspaceId, user.id, Number(limit) || 30);
+    return this.activity.feed(user, Number(limit) || 30);
   }
 }

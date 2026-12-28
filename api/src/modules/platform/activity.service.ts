@@ -1,5 +1,7 @@
 import { Injectable } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { CurrentUserData, canInvoice, canSeeBatches, canSeeCompany, canSeeQueue } from '../../common';
 import { AuditLogService } from './audit-log.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { AUDIT_ACTION_EVENT } from '../notifications/notification-events';
@@ -113,10 +115,11 @@ export class ActivityService {
   }
 
   /** Header bell "Recent Activity" feed, honouring the viewer's IN_APP prefs. */
-  async feed(workspaceId: string, userId: string, limit = 30) {
+  async feed(user: CurrentUserData, limit = 30) {
+    const { workspaceId, id: userId } = user;
     const disabled = await this.notifications.disabledInAppEvents(workspaceId, userId);
     const rows = await this.prisma.auditLog.findMany({
-      where: { workspaceId },
+      where: { workspaceId, ...(await this.visibleTo(user)) },
       orderBy: { createdAt: 'desc' },
       take: Math.min(Math.max(limit, 1), 100) * 2,
     });
@@ -138,6 +141,25 @@ export class ActivityService {
       entityType: r.entityType,
       entityId: r.entityId,
     }));
+  }
+
+  /** Limits the feed to what the member can open. Company-wide roles see everything. */
+  private async visibleTo(user: CurrentUserData): Promise<Prisma.AuditLogWhereInput> {
+    if (canSeeCompany(user)) return {};
+    const { workspaceId, id: userId } = user;
+    if (!canSeeQueue(user)) {
+      const own = await this.prisma.requisition.findMany({
+        where: { workspaceId, requestedById: userId },
+        select: { id: true },
+        orderBy: { createdAt: 'desc' },
+        take: 500,
+      });
+      return { OR: [{ userId }, { entityType: 'requisition', entityId: { in: own.map((r) => r.id) } }] };
+    }
+    const areas = ['requisition.', 'queue.', 'vendor.'];
+    if (canSeeBatches(user)) areas.push('batch.', 'batch_item.');
+    if (canInvoice(user)) areas.push('invoice.', 'customer.', 'receipt.');
+    return { OR: [{ userId }, ...areas.map((a) => ({ action: { startsWith: a } }))] };
   }
 
   private async actorNames(ids: Array<string | null>) {

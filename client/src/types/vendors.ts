@@ -9,6 +9,8 @@ export interface Vendor {
   bankAccountNumber: string | null
   bankCode: string | null
   bankName: string | null
+  /** Only sent to roles that can't see the bank details themselves (they come back null). */
+  hasBankDetails?: boolean
   /** As typed by the user (or the bank's name once verified). */
   accountName: string | null
   /** Name returned by the bank's name enquiry. */

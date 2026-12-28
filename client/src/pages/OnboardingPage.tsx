@@ -89,7 +89,7 @@ export default function OnboardingPage() {
         /* keep current session */
       }
       qc.invalidateQueries()
-      navigate('/app/queue', { replace: true })
+      navigate('/app', { replace: true })
     },
     onError: (e) => toast.error(apiError(e).message),
   })
@@ -100,7 +100,7 @@ export default function OnboardingPage() {
   }, [workspace, admin, setNeedsOnboarding])
 
   if (!workspace) return <Navigate to="/" replace />
-  if (!admin) return <Navigate to="/app/queue" replace />
+  if (!admin) return <Navigate to="/app" replace />
 
   const canNext = step !== 0 || name.trim().length >= 2
   const last = step === STEPS.length - 1

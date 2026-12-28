@@ -38,36 +38,38 @@ interface SectionDef {
 }
 
 const invoicing = (c: Capabilities) => c.canInvoice
+/** Requesters, procurement and posters only get their personal sections. */
+const company = (c: Capabilities) => c.canSeeCompany
 
 /** Spec §5.10 order, top to bottom. */
 const SECTIONS: SectionDef[] = [
   { id: 'profile', label: 'Your profile', Comp: Profile },
   { id: 'appearance', label: 'Appearance', Comp: Appearance },
-  { id: 'modules', label: 'Modules', Comp: Modules },
-  { id: 'workspace', label: 'Workspace', Comp: Workspace },
-  { id: 'business-units', label: 'Business Units', Comp: BusinessUnits },
-  { id: 'team', label: 'Team', Comp: Users },
-  { id: 'wallet-account', label: 'Wallet account', Comp: WalletAccount },
+  { id: 'modules', label: 'Modules', Comp: Modules, show: company },
+  { id: 'workspace', label: 'Workspace', Comp: Workspace, show: company },
+  { id: 'business-units', label: 'Business Units', Comp: BusinessUnits, show: company },
+  { id: 'team', label: 'Team', Comp: Users, show: company },
+  { id: 'wallet-account', label: 'Wallet account', Comp: WalletAccount, show: company },
   { id: 'invoice-payment-account', label: 'Invoice payment account', Comp: InvoicePaymentAccount, show: invoicing },
-  { id: 'wht-account', label: 'WHT account', Comp: WhtAccount },
-  { id: 'wht-rates', label: 'WHT rates', Comp: WhtRates },
-  { id: 'sheets-batches', label: 'Sheets — Batches', Comp: SheetsBatches },
+  { id: 'wht-account', label: 'WHT account', Comp: WhtAccount, show: company },
+  { id: 'wht-rates', label: 'WHT rates', Comp: WhtRates, show: company },
+  { id: 'sheets-batches', label: 'Sheets — Batches', Comp: SheetsBatches, show: company },
   { id: 'sheets-invoices', label: 'Sheets — Invoices', Comp: SheetsInvoices, show: invoicing },
   { id: 'auto-sweep', label: 'Auto-sweep', Comp: AutoSweep, show: invoicing },
-  { id: 'payment-categories', label: 'Payment categories', Comp: PaymentCategories },
-  { id: 'coa-tags', label: 'COA tags', Comp: CoaTags },
-  { id: 'disbursement-pin', label: 'Disbursement PIN', Comp: DisbursementPin },
-  { id: 'wallet-health', label: 'Wallet health', Comp: WalletHealth },
-  { id: 'top-up-history', label: 'Top-up history', Comp: TopUpHistory },
-  { id: 'subscription', label: 'Subscription', Comp: Subscription },
+  { id: 'payment-categories', label: 'Payment categories', Comp: PaymentCategories, show: company },
+  { id: 'coa-tags', label: 'COA tags', Comp: CoaTags, show: company },
+  { id: 'disbursement-pin', label: 'Disbursement PIN', Comp: DisbursementPin, show: company },
+  { id: 'wallet-health', label: 'Wallet health', Comp: WalletHealth, show: company },
+  { id: 'top-up-history', label: 'Top-up history', Comp: TopUpHistory, show: company },
+  { id: 'subscription', label: 'Subscription', Comp: Subscription, show: company },
   { id: 'client-subscriptions', label: 'Client subscriptions', Comp: ClientSubscriptions, show: invoicing },
   { id: 'client-mandates', label: 'Client mandates', Comp: ClientMandates, show: invoicing },
-  { id: 'sheet-recon', label: 'Sheet recon', Comp: SheetRecon },
+  { id: 'sheet-recon', label: 'Sheet recon', Comp: SheetRecon, show: company },
   { id: 'notifications', label: 'Notifications', Comp: Notifications },
   { id: 'security', label: 'Security', Comp: Security },
   { id: 'audit-log', label: 'Audit log', Comp: AuditLog, show: (c) => c.isAdmin },
   { id: 'invoice-branding', label: 'Invoice branding', Comp: InvoiceBranding, show: invoicing },
-  { id: 'wallet-ledger', label: 'Wallet ledger', Comp: WalletLedger },
+  { id: 'wallet-ledger', label: 'Wallet ledger', Comp: WalletLedger, show: company },
 ]
 
 /** One failing section shouldn't take the whole page down. */
@@ -125,7 +127,7 @@ export default function SettingsPage() {
       <div className="min-w-0 space-y-5">
         <div>
           <h1 className="text-2xl font-bold text-foreground">Settings</h1>
-          <p className="text-sm text-text-dim">Your profile, workspace, money movement and integrations.</p>
+          <p className="text-sm text-text-dim">{caps.canSeeCompany ? 'Your profile, workspace, money movement and integrations.' : 'Your profile, notifications and security.'}</p>
         </div>
         {visible.map(({ id, label, Comp }) => (
           <div key={id} data-section={id} className="scroll-mt-32">

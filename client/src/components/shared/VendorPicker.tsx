@@ -6,7 +6,8 @@ import type { Vendor } from '@/types/vendors'
 import { useAllVendors } from './hooks'
 import { Popover } from './Popover'
 
-export const vendorHasBank = (v: Pick<Vendor, 'bankCode' | 'bankAccountNumber'> | null | undefined) => !!(v?.bankCode && v?.bankAccountNumber)
+export const vendorHasBank = (v: Pick<Vendor, 'bankCode' | 'bankAccountNumber' | 'hasBankDetails'> | null | undefined) =>
+  v?.hasBankDetails ?? !!(v?.bankCode && v?.bankAccountNumber)
 
 /**
  * Vendor typeahead over the register. Shows "— no bank details" for vendors without bank details.
@@ -122,7 +123,7 @@ export function VendorPicker({
               <span className="min-w-0">
                 <span className="block truncate font-medium">{v.name}</span>
                 <span className="block truncate text-[11px] text-text-dim">
-                  {noBank ? <span className="text-orange">— no bank details{blocked ? ' (add them in Vendors first)' : ''}</span> : `${v.bankName ?? ''} · ${v.bankAccountNumber}`}
+                  {noBank ? <span className="text-orange">— no bank details{blocked ? ' (add them in Vendors first)' : ''}</span> : v.bankAccountNumber ? `${v.bankName ?? ''} · ${v.bankAccountNumber}` : 'Bank details on file'}
                 </span>
               </span>
               {v.isBankVerified && <CheckCircle2 size={14} className="shrink-0 text-green" />}

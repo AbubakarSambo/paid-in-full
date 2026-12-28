@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react'
 import { NavLink, useLocation } from 'react-router-dom'
 import { BarChart3, Building2, FileText, Layers, ListChecks, Package, PiggyBank, Receipt, Settings, Users, type LucideIcon } from 'lucide-react'
 import { cn } from '@/lib/utils'
-import { usePermissions } from '@/lib/permissions'
+import { canOpenTab, usePermissions, type GatedTab } from '@/lib/permissions'
 import { useQuery } from '@tanstack/react-query'
 import { procurementApi, procurementKeys } from '@/lib/api/procurement'
 import { useWorkspaceConfig } from './hooks'
@@ -16,7 +16,7 @@ export interface TabDef {
 
 /** Spec §2 tab order. */
 export const TABS: TabDef[] = [
-  { path: 'requisitions', label: 'Requisitions', icon: FileText },
+  { path: 'requisitions', label: 'Requisitions', icon: FileText, tour: 'requisitions' },
   { path: 'queue', label: 'Queue', icon: ListChecks, tour: 'queue' },
   { path: 'batches', label: 'Batches', icon: Layers, tour: 'batches' },
   { path: 'vendors', label: 'Vendors', icon: Building2, tour: 'vendors' },
@@ -28,12 +28,12 @@ export const TABS: TabDef[] = [
   { path: 'settings', label: 'Settings', icon: Settings, tour: 'settings' },
 ]
 
-/** Requisitions hidden when the module is off; Invoices hidden unless Biller/Admin. */
+/** Requisitions hidden when the module is off; other tabs follow what the role can see. Settings is always there. */
 export function useVisibleTabs(): TabDef[] {
   const { data: ws } = useWorkspaceConfig()
-  const { canInvoice } = usePermissions()
+  const perms = usePermissions()
   const requisitionsEnabled = ws?.settings?.requisitionsEnabled !== false
-  return TABS.filter((t) => (t.path === 'requisitions' ? requisitionsEnabled : t.path === 'invoices' ? canInvoice : true))
+  return TABS.filter((t) => (t.path === 'requisitions' ? requisitionsEnabled : t.path === 'settings' || canOpenTab(perms, t.path as GatedTab)))
 }
 
 export function TabBar() {
