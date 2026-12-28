@@ -157,6 +157,41 @@ export class VendorsService {
     return { ...paginate(vendors, total, page, limit), totalVendors: all };
   }
 
+  /**
+   * Vendor picker for roles without the register: same shape as list(), with bank, contact and tax details
+   * blanked and search limited to the name (searching an account number would reveal whose it is).
+   */
+  async pickList(workspaceId: string, query: VendorQueryDto) {
+    const { page = 1, limit = 20 } = query;
+    const s = query.search?.trim();
+    const where: Prisma.VendorWhereInput = { workspaceId, isActive: true, ...(s && { name: { contains: s, mode: 'insensitive' } }) };
+    const [rows, total] = await Promise.all([
+      this.prisma.vendor.findMany({
+        where,
+        skip: (page - 1) * limit,
+        take: limit,
+        orderBy: { name: 'asc' },
+        select: { id: true, name: true, isActive: true, isBankVerified: true, bankCode: true, bankAccountNumber: true },
+      }),
+      this.prisma.vendor.count({ where }),
+    ]);
+    const vendors = rows.map(({ bankCode, bankAccountNumber, ...v }) => ({
+      ...v,
+      hasBankDetails: !!(bankCode && bankAccountNumber),
+      contactPerson: null,
+      phone: null,
+      email: null,
+      bankAccountNumber: null,
+      bankCode: null,
+      bankName: null,
+      accountName: null,
+      verifiedAccountName: null,
+      tin: null,
+      tags: [] as string[],
+    }));
+    return { ...paginate(vendors, total, page, limit), totalVendors: total };
+  }
+
   /** Tag chips: every tag with its vendor count, most used first. */
   async tags(workspaceId: string) {
     const rows = await this.prisma.vendor.findMany({ where: { workspaceId, isActive: true }, select: { tags: true } });

@@ -70,7 +70,7 @@ export default function SuperAdminPage() {
           </div>
           <div className="ml-auto flex items-center gap-2">
             {workspace && (
-              <Link to="/app/queue">
+              <Link to="/app">
                 <Button size="sm" variant="outline">
                   <ArrowLeft size={14} /> <span className="hidden sm:inline">Back to {workspace.name}</span>
                   <span className="sm:hidden">App</span>
@@ -149,7 +149,7 @@ function ClientsTab() {
     onSuccess: (s) => {
       setSession(s)
       toast.success(`Opened ${s.workspace?.name}`)
-      navigate('/app/queue')
+      navigate('/app')
     },
     onError: (e) => toast.error(apiError(e).message),
   })

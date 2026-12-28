@@ -20,18 +20,21 @@ export class BudgetsController {
   constructor(private readonly budgetsService: BudgetsService) {}
 
   @Get('overview')
+  @RequireCapability(Capability.SEE_COMPANY)
   @ApiOperation({ summary: 'Budgets screen: caps, spend and KPIs per budgeted COA tag for a month/BU' })
   overview(@CurrentUser('workspaceId') workspaceId: string, @Query() query: BudgetOverviewQueryDto) {
     return this.budgetsService.overview(workspaceId, query);
   }
 
   @Get('variance')
+  @RequireCapability(Capability.SEE_COMPANY)
   @ApiOperation({ summary: 'Variance report for a period preset or custom range (budgets pro-rated by days)' })
   variance(@CurrentUser('workspaceId') workspaceId: string, @Query() query: VarianceQueryDto) {
     return this.budgetsService.variance(workspaceId, query);
   }
 
   @Get()
+  @RequireCapability(Capability.SEE_COMPANY)
   @ApiOperation({ summary: 'List budget caps' })
   findAll(@CurrentUser('workspaceId') workspaceId: string, @Query() query: QueryBudgetsDto) {
     return this.budgetsService.findAll(workspaceId, query);

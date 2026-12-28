@@ -28,12 +28,14 @@ export class SettlementController {
     return this.statementRecon.confirm(user, dto);
   }
 
+  @RequireCapability(Capability.SEE_COMPANY)
   @Get('batches')
   @ApiOperation({ summary: 'List settlement batches for the workspace (paginated)' })
   findAll(@CurrentUser() user: CurrentUserData, @Query() pagination: PaginationDto) {
     return this.settlementService.findAll(user.workspaceId, pagination);
   }
 
+  @RequireCapability(Capability.SEE_COMPANY)
   @Get('batches/:id')
   @ApiOperation({ summary: 'Get a settlement batch and its reconciliation items' })
   findOne(@CurrentUser() user: CurrentUserData, @Param('id') id: string) {

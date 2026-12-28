@@ -21,7 +21,7 @@ const legacyRange = (q: DateRangeDto) => ({
 
 @ApiTags('Reports')
 @ApiBearerAuth()
-@RequireCapability(Capability.VIEW)
+@RequireCapability(Capability.SEE_COMPANY)
 @Controller('reports')
 export class ReportsController {
   constructor(
@@ -65,12 +65,14 @@ export class ReportsController {
   // ─── Sales ──────────────────────────────────────────────────────────────────
 
   @Get('sales')
+  @RequireCapability(Capability.SEE_COMPANY, Capability.INVOICE)
   @ApiOperation({ summary: 'Sales report: invoiced, collected, outstanding, VAT, WHT, by month and customer' })
   sales(@CurrentUser('workspaceId') workspaceId: string, @Query() q: ReportQueryDto) {
     return this.reports.sales(workspaceId, q.period, q.from, q.to);
   }
 
   @Get('sales/export.csv')
+  @RequireCapability(Capability.SEE_COMPANY, Capability.INVOICE)
   async salesCsv(@CurrentUser('workspaceId') workspaceId: string, @Query() q: ReportQueryDto, @Res() res: Response) {
     const body = await this.csv.salesCsv(workspaceId, q.period, q.from, q.to);
     sendFile(res, 'text/csv', `sales-${stamp(q)}.csv`, body);

@@ -56,14 +56,15 @@ export function Logo({ className }: { className?: string }) {
 }
 
 export function Header() {
+  const { canSeeCompany } = usePermissions()
   return (
     <header className="sticky top-0 z-30 border-b border-border bg-background/95 backdrop-blur">
       <div className="mx-auto flex h-16 max-w-[1400px] items-center gap-2 px-4 sm:gap-3 md:px-6">
         <WorkspaceSwitcher />
         <div className="ml-auto flex items-center gap-1.5 sm:gap-2">
-          <WalletPill />
+          {canSeeCompany && <WalletPill />}
           <ActivityBell />
-          <TopUpButton />
+          {canSeeCompany && <TopUpButton />}
           <OverflowMenu />
         </div>
       </div>
@@ -87,7 +88,7 @@ function WorkspaceSwitcher() {
     onSuccess: (s) => {
       switchWorkspace(s)
       toast.success(`Switched to ${s.workspace?.name}`)
-      navigate(s.needsOnboarding ? '/onboarding' : '/app/queue')
+      navigate(s.needsOnboarding ? '/onboarding' : '/app')
     },
     onError: (e) => toast.error(apiError(e).message),
   })
@@ -98,7 +99,7 @@ function WorkspaceSwitcher() {
       setCreateOpen(false)
       setName('')
       toast.success(`Workspace “${s.workspace?.name}” created`)
-      navigate(s.needsOnboarding ? '/onboarding' : '/app/queue')
+      navigate(s.needsOnboarding ? '/onboarding' : '/app')
     },
     onError: (e) => toast.error(apiError(e).message),
   })
@@ -443,7 +444,7 @@ function OverflowMenu() {
   const qc = useQueryClient()
   const navigate = useNavigate()
   const logout = useAuthStore((s) => s.logout)
-  const { canPay, isPlatformStaff } = usePermissions()
+  const { canPay, canSeeCompany, isPlatformStaff } = usePermissions()
   const { theme, toggleTheme, setTourOpen, setWhatsNewOpen } = useShellUi()
 
   const reconcile = useMutation({
@@ -465,17 +466,19 @@ function OverflowMenu() {
     >
       {(close) => (
         <div>
-          <MenuItem
-            icon={<RefreshCw size={15} />}
-            onClick={() => {
-              close()
-              qc.invalidateQueries({ queryKey: ['wallet'] })
-              qc.invalidateQueries({ queryKey: ['sheets', 'status'] })
-              toast.success('Balance refreshed')
-            }}
-          >
-            Refresh balance
-          </MenuItem>
+          {canSeeCompany && (
+            <MenuItem
+              icon={<RefreshCw size={15} />}
+              onClick={() => {
+                close()
+                qc.invalidateQueries({ queryKey: ['wallet'] })
+                qc.invalidateQueries({ queryKey: ['sheets', 'status'] })
+                toast.success('Balance refreshed')
+              }}
+            >
+              Refresh balance
+            </MenuItem>
+          )}
           {canPay && (
             <MenuItem
               icon={<Repeat size={15} />}
@@ -501,7 +504,7 @@ function OverflowMenu() {
             icon={<Compass size={15} />}
             onClick={() => {
               close()
-              navigate('/app/queue')
+              navigate('/app')
               setTourOpen(true)
             }}
           >

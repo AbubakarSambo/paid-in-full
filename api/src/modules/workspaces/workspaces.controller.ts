@@ -5,7 +5,7 @@ import { WorkspacesService } from './workspaces.service';
 import { MembersService } from '../users/members.service';
 import { UpdateWorkspaceDto, InviteMemberDto } from './dto';
 import { UploadedImageFile } from '../uploads/image-upload';
-import { Capability, CurrentUser, CurrentUserData, RequireCapability } from '../../common';
+import { Capability, CurrentUser, CurrentUserData, RequireCapability, canSeeCompany } from '../../common';
 
 @ApiTags('Workspaces')
 @Controller('workspace')
@@ -17,8 +17,10 @@ export class WorkspacesController {
 
   @Get()
   @RequireCapability(Capability.VIEW)
-  findOne(@CurrentUser() user: CurrentUserData) {
-    return this.workspacesService.findOne(user.workspaceId);
+  async findOne(@CurrentUser() user: CurrentUserData) {
+    const workspace = await this.workspacesService.findOne(user.workspaceId);
+    if (canSeeCompany(user)) return workspace;
+    return { ...workspace, monnifyReservedAccountNumber: null, monnifyReservedAccountName: null, monnifyReservedAccountBank: null };
   }
 
   @Patch()

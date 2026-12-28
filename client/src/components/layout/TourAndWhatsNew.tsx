@@ -3,15 +3,18 @@ import { X } from 'lucide-react'
 import { useAuthStore } from '@/stores/authStore'
 import { Button } from '@/components/ui/button'
 import { Modal } from '@/components/ui/dialog'
+import { usePermissions, type Capabilities } from '@/lib/permissions'
+import { useWorkspaceConfig } from './hooks'
 import { useShellUi, userFlag } from './shellStore'
 
 /** Spec §13: 60-second product tour. */
-const STEPS = [
-  { target: 'queue', title: 'Queue', body: 'Everything waiting to be paid lands here: add items by hand, CSV or quick-add, tag them by category, COA and Business Unit, then select and approve.' },
-  { target: 'batches', title: 'Batches & disbursement', body: 'Approved items become one batch per category. A payer disburses the batch through Monnify with their PIN and the typed total.' },
-  { target: 'vendors', title: 'Vendors', body: 'Your vendor register. Bank accounts are name-verified, and missing TINs or bank codes are flagged before you pay.' },
-  { target: 'settings', title: 'Settings', body: 'Wallet, WHT, categories and COA, Google Sheets sync, your disbursement PIN and notifications all live here.' },
-  { target: 'users', title: 'Your team', body: 'Invite people and give each one a role: viewer, requester, procurement, poster, approver, payer or admin. Biller adds invoicing.' },
+const STEPS: { target: string; title: string; body: string; show?: (c: Capabilities) => boolean }[] = [
+  { target: 'requisitions', title: 'Requisitions', body: 'Ask for something to be bought or paid for, attach the paperwork, and follow each request until it is approved.', show: (c) => !c.canSeeCompany },
+  { target: 'queue', title: 'Queue', body: 'Everything waiting to be paid lands here: add items by hand, CSV or quick-add, tag them by category, COA and Business Unit, then select and approve.', show: (c) => c.canSeeQueue },
+  { target: 'batches', title: 'Batches & disbursement', body: 'Approved items become one batch per category. A payer disburses the batch through Monnify with their PIN and the typed total.', show: (c) => c.canSeeBatches },
+  { target: 'vendors', title: 'Vendors', body: 'Your vendor register. Bank accounts are name-verified, and missing TINs or bank codes are flagged before you pay.', show: (c) => c.canSeeVendors },
+  { target: 'settings', title: 'Settings', body: 'Wallet, WHT, categories and COA, Google Sheets sync, your disbursement PIN and notifications all live here.', show: (c) => c.canSeeCompany },
+  { target: 'users', title: 'Your team', body: 'Invite people and give each one a role: viewer, requester, procurement, poster, approver, payer or admin. Biller adds invoicing.', show: (c) => c.canSeeCompany },
 ]
 
 export const WHATS_NEW_VERSION = '2026.11'
@@ -26,7 +29,12 @@ const WHATS_NEW = [
 export function ProductTour() {
   const userId = useAuthStore((s) => s.user?.id)
   const { tourOpen, setTourOpen, setWhatsNewOpen } = useShellUi()
+  const perms = usePermissions()
+  const { data: ws } = useWorkspaceConfig()
+  const requisitionsOff = ws?.settings?.requisitionsEnabled === false
+  const steps = STEPS.filter((s) => (!s.show || s.show(perms)) && !(s.target === 'requisitions' && requisitionsOff))
   const [step, setStep] = useState(0)
+  const target = steps[step]?.target
   const [rect, setRect] = useState<DOMRect | null>(null)
 
   // Auto-start for users who haven't seen it; otherwise surface "What's new" if it's unseen.
@@ -46,7 +54,7 @@ export function ProductTour() {
   useLayoutEffect(() => {
     if (!tourOpen) return
     const measure = () => {
-      const el = document.querySelector<HTMLElement>(`[data-tour="${STEPS[step].target}"]`)
+      const el = document.querySelector<HTMLElement>(`[data-tour="${target}"]`)
       el?.scrollIntoView({ block: 'nearest', inline: 'center' })
       setRect(el ? el.getBoundingClientRect() : null)
     }
@@ -57,16 +65,16 @@ export function ProductTour() {
       window.removeEventListener('resize', measure)
       window.removeEventListener('scroll', measure, true)
     }
-  }, [tourOpen, step])
+  }, [tourOpen, target])
 
-  if (!tourOpen) return null
+  if (!tourOpen || !steps[step]) return null
   const finish = () => {
     userFlag.set(userId, 'tour-done', new Date().toISOString())
     setTourOpen(false)
     if (userFlag.get(userId, 'whats-new') !== WHATS_NEW_VERSION) window.setTimeout(() => setWhatsNewOpen(true), 300)
   }
-  const s = STEPS[step]
-  const last = step === STEPS.length - 1
+  const s = steps[step]
+  const last = step === steps.length - 1
 
   return (
     <div className="fixed inset-0 z-[55]">
@@ -85,13 +93,13 @@ export function ProductTour() {
           <X size={15} />
         </button>
         <p className="text-[10px] font-bold uppercase tracking-[0.12em] text-gold">
-          Step {step + 1} of {STEPS.length}
+          Step {step + 1} of {steps.length}
         </p>
         <h3 className="mt-1 text-lg font-bold text-foreground">{s.title}</h3>
         <p className="mt-2 text-sm leading-relaxed text-text-dim">{s.body}</p>
         <div className="mt-4 flex items-center justify-between">
           <div className="flex gap-1">
-            {STEPS.map((_, i) => (
+            {steps.map((_, i) => (
               <span key={i} className={`h-1.5 w-5 rounded-full ${i <= step ? 'bg-gold' : 'bg-surface3'}`} />
             ))}
           </div>

@@ -1,7 +1,7 @@
 import { Body, Controller, Delete, Get, Param, ParseUUIDPipe, Patch, Post, Query, Res } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
 import { Response } from 'express';
-import { Capability, CurrentUser, CurrentUserData, RequireCapability } from '../../common';
+import { Capability, CurrentUser, CurrentUserData, RequireCapability, canSeeVendors } from '../../common';
 import { BulkVendorCsvDto, CreateVendorDto, UpdateVendorDto, VendorQueryDto, VerifyAccountDto } from './dto';
 import { VendorsService } from './vendors.service';
 
@@ -13,8 +13,10 @@ export class VendorsController {
 
   @Get()
   @ApiOperation({ summary: 'List vendors; search name/bank/account/contact/TIN/tag, filter by tag' })
-  list(@CurrentUser('workspaceId') workspaceId: string, @Query() query: VendorQueryDto) {
-    return this.vendorsService.list(workspaceId, query);
+  list(@CurrentUser() user: CurrentUserData, @Query() query: VendorQueryDto) {
+    // Requesters pick vendors on the requisition form: names only, no bank details.
+    if (!canSeeVendors(user)) return this.vendorsService.pickList(user.workspaceId, query);
+    return this.vendorsService.list(user.workspaceId, query);
   }
 
   @Get('banks')
@@ -24,12 +26,14 @@ export class VendorsController {
   }
 
   @Get('tags')
+  @RequireCapability(Capability.SEE_VENDORS)
   @ApiOperation({ summary: 'Vendor tags with counts (most used first)' })
   tags(@CurrentUser('workspaceId') workspaceId: string) {
     return this.vendorsService.tags(workspaceId);
   }
 
   @Get('missing-info')
+  @RequireCapability(Capability.SEE_VENDORS)
   @ApiOperation({ summary: '"No TIN / phone" — active vendors missing a TIN or phone, with count' })
   missingInfo(@CurrentUser('workspaceId') workspaceId: string) {
     return this.vendorsService.missingInfo(workspaceId);
@@ -42,6 +46,7 @@ export class VendorsController {
   }
 
   @Get('export.csv')
+  @RequireCapability(Capability.SEE_VENDORS)
   @ApiQuery({ name: 'search', required: false })
   @ApiQuery({ name: 'tag', required: false })
   async exportCsv(@CurrentUser('workspaceId') workspaceId: string, @Res() res: Response, @Query('search') search?: string, @Query('tag') tag?: string) {
@@ -51,6 +56,7 @@ export class VendorsController {
   }
 
   @Get('export.pdf')
+  @RequireCapability(Capability.SEE_VENDORS)
   @ApiQuery({ name: 'search', required: false })
   @ApiQuery({ name: 'tag', required: false })
   async exportPdf(@CurrentUser('workspaceId') workspaceId: string, @Res() res: Response, @Query('search') search?: string, @Query('tag') tag?: string) {
@@ -88,6 +94,7 @@ export class VendorsController {
   }
 
   @Get(':id')
+  @RequireCapability(Capability.SEE_VENDORS)
   findOne(@CurrentUser('workspaceId') workspaceId: string, @Param('id', ParseUUIDPipe) id: string) {
     return this.vendorsService.findOne(workspaceId, id);
   }
