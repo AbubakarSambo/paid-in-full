@@ -98,6 +98,9 @@ function ItemMeta({ item }: { item: QueueListItem }) {
   )
 }
 
+/** On phones the text takes the full width and the actions + amount wrap onto a second line. */
+const ROW_TEXT = 'min-w-0 flex-1 basis-[calc(100%-1.75rem)] sm:basis-0'
+
 function ItemRow({ item, selected, onSelect, h, canPost, canApprove, nested }: {
   item: QueueListItem
   selected: boolean
@@ -110,24 +113,24 @@ function ItemRow({ item, selected, onSelect, h, canPost, canApprove, nested }: {
   return (
     <div
       className={cn(
-        'group flex cursor-pointer items-center gap-3 px-3 py-2.5 hover:bg-surface2/60 transition-colors',
+        'group flex cursor-pointer flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2.5 hover:bg-surface2/60 transition-colors sm:flex-nowrap',
         selected && 'bg-gold/5',
-        nested && 'pl-9',
+        nested && 'pl-6 sm:pl-9',
       )}
       onClick={() => h.onView(item)}
     >
       {onSelect ? <Checkbox checked={selected} onChange={onSelect} disabled={!canApprove} /> : <span className="w-4" />}
-      <div className="min-w-0 flex-1">
-        <div className="flex items-center gap-2">
-          <span className="truncate text-sm font-medium text-foreground">{item.description}</span>
-        </div>
+      <div className={ROW_TEXT}>
+        <div className="line-clamp-3 break-words text-sm font-medium text-foreground sm:line-clamp-1">{item.description}</div>
         <div className="mt-1 flex flex-wrap items-center gap-1.5">
-          <span className="max-w-[180px] truncate text-xs text-text-dim">{item.vendorName}</span>
+          <span className="max-w-full truncate text-xs sm:max-w-[180px] text-text-dim">{item.vendorName}</span>
           <ItemMeta item={item} />
         </div>
       </div>
-      <RowActions item={item} h={h} canPost={canPost} canApprove={canApprove} />
-      <div className="w-28 shrink-0 text-right text-sm font-semibold tabular-nums">{formatNaira(item.total)}</div>
+      <div className="ml-[1.375rem] shrink-0 sm:ml-0">
+        <RowActions item={item} h={h} canPost={canPost} canApprove={canApprove} />
+      </div>
+      <div className="ml-auto shrink-0 text-right sm:ml-0 sm:w-28 text-sm font-semibold tabular-nums">{formatNaira(item.total)}</div>
     </div>
   )
 }
@@ -147,10 +150,10 @@ function BundleCard({ bundle, selected, onSelect, h, canPost, canApprove }: {
   return (
     <div className="relative mx-2 my-1.5 overflow-hidden rounded-xl border border-border bg-surface2/40">
       <div className="absolute inset-y-0 left-0 w-1 bg-gold" />
-      <div className="flex cursor-pointer items-center gap-3 py-2.5 pl-4 pr-3" onClick={() => setOpen((o) => !o)}>
+      <div className="flex cursor-pointer flex-wrap items-center gap-x-3 gap-y-1 py-2.5 pl-4 pr-3 sm:flex-nowrap" onClick={() => setOpen((o) => !o)}>
         <Checkbox checked={all} indeterminate={some} onChange={(v) => onSelect(ids, v)} disabled={!canApprove} />
-        <div className="min-w-0 flex-1">
-          <div className="truncate text-sm font-semibold">{bundle.bundleLabel || 'Bundle'}</div>
+        <div className={ROW_TEXT}>
+          <div className="line-clamp-3 break-words text-sm font-semibold sm:line-clamp-1">{bundle.bundleLabel || 'Bundle'}</div>
           <div className="mt-1 flex flex-wrap items-center gap-1.5">
             <span className="text-xs text-text-dim">
               {bundle.itemCount} sub-item{bundle.itemCount === 1 ? '' : 's'} · {bundle.vendorCount} vendor{bundle.vendorCount === 1 ? '' : 's'}
@@ -168,7 +171,7 @@ function BundleCard({ bundle, selected, onSelect, h, canPost, canApprove }: {
         </div>
         {canPost && (
           <button
-            className={cn('rounded-md p-1.5 hover:bg-surface3', bundle.isUrgent ? 'text-orange' : 'text-text-dim')}
+            className={cn('ml-[1.375rem] rounded-md p-1.5 hover:bg-surface3 sm:ml-0', bundle.isUrgent ? 'text-orange' : 'text-text-dim')}
             title={bundle.isUrgent ? 'Mark all not urgent' : 'Mark all urgent'}
             onClick={(e) => (e.stopPropagation(), h.onBundleUrgent(bundle, !bundle.isUrgent))}
           >
@@ -184,7 +187,7 @@ function BundleCard({ bundle, selected, onSelect, h, canPost, canApprove }: {
             <X size={14} />
           </button>
         )}
-        <div className="w-28 shrink-0 text-right text-sm font-semibold tabular-nums">{formatNaira(bundle.total)}</div>
+        <div className="ml-auto shrink-0 text-right text-sm font-semibold tabular-nums sm:ml-0 sm:w-28">{formatNaira(bundle.total)}</div>
         {open ? <ChevronDown size={16} className="text-text-dim" /> : <ChevronRight size={16} className="text-text-dim" />}
       </div>
       {open && (

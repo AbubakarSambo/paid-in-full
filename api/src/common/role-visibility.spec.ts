@@ -73,6 +73,12 @@ describe('role visibility', () => {
     expect(await allowed(BatchesController, 'disburse', PAYER)).toBe(true);
   });
 
+  it('posters and up can delete vendors', async () => {
+    const got: Role[] = [];
+    for (const r of ALL) if (await allowed(VendorsController, 'remove', r)) got.push(r);
+    expect(got.sort()).toEqual([POSTER, APPROVER, PAYER, ADMIN].sort());
+  });
+
   it('billers keep the sales report whatever their role, and nothing else in reports', async () => {
     expect(await allowed(ReportsController, 'sales', POSTER, true)).toBe(true);
     expect(await allowed(ReportsController, 'salesCsv', REQUESTER, true)).toBe(true);
