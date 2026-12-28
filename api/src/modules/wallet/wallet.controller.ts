@@ -12,12 +12,14 @@ export class WalletController {
   constructor(private readonly walletService: WalletService) {}
 
   @Get()
+  @RequireCapability(Capability.SEE_COMPANY)
   @ApiOperation({ summary: 'Wallet health: balance, ready to send vs clearing, health status, 24h inflows, account' })
   summary(@CurrentUser('workspaceId') workspaceId: string) {
     return this.walletService.getSummary(workspaceId);
   }
 
   @Get('balance')
+  @RequireCapability(Capability.SEE_COMPANY)
   getBalance(@CurrentUser('workspaceId') workspaceId: string) {
     return this.walletService.getDisplayBalance(workspaceId);
   }
@@ -65,11 +67,13 @@ export class WalletController {
   }
 
   @Get('ledger')
+  @RequireCapability(Capability.SEE_COMPANY)
   listLedger(@CurrentUser('workspaceId') workspaceId: string, @Query() filter: WalletLedgerQueryDto) {
     return this.walletService.listLedger(workspaceId, filter);
   }
 
   @Get('topups')
+  @RequireCapability(Capability.SEE_COMPANY)
   @ApiOperation({ summary: 'Top-up history (payer, reference, amount, source)' })
   listTopups(@CurrentUser('workspaceId') workspaceId: string, @Query() pagination: PaginationDto) {
     return this.walletService.listTopups(workspaceId, pagination);

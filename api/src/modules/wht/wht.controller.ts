@@ -81,6 +81,7 @@ export class WhtController {
   }
 
   @Get('ledger')
+  @RequireCapability(Capability.SEE_COMPANY)
   listLedger(@CurrentUser('workspaceId') workspaceId: string, @Query() query: WhtLedgerQueryDto) {
     return this.whtService.listLedger(workspaceId, query);
   }

@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { reportsApi } from '@/lib/api/reports'
 import type { ReportPeriod, ReportQuery } from '@/types/reports'
 import { cn } from '@/lib/utils'
+import { usePermissions } from '@/lib/permissions'
 import { Input } from '@/components/ui/input'
 import { Chip, MicroLabel } from '@/components/reports/primitives'
 import { DownloadButton } from '@/components/reports/DownloadButton'
@@ -32,7 +33,11 @@ const firstOfMonth = `${thisMonth}-01`
 const todayYmd = `${thisMonth}-${pad(today.getDate())}`
 
 export default function ReportsPage() {
-  const [tab, setTab] = useState<SubTab>('money-out')
+  // Billers without company-wide visibility only get Sales.
+  const { canSeeCompany } = usePermissions()
+  const tabs = canSeeCompany ? TABS : TABS.filter((t) => t.id === 'sales')
+  const [picked, setTab] = useState<SubTab>('money-out')
+  const tab: SubTab = canSeeCompany ? picked : 'sales'
   const [period, setPeriod] = useState<ReportPeriod>('this_month')
   const [from, setFrom] = useState(firstOfMonth)
   const [to, setTo] = useState(todayYmd)
@@ -69,7 +74,7 @@ export default function ReportsPage() {
       </div>
 
       <nav className="flex gap-1 overflow-x-auto border-b border-border" aria-label="Report">
-        {TABS.map((t) => (
+        {tabs.map((t) => (
           <button
             key={t.id}
             type="button"

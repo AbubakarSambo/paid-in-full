@@ -82,6 +82,26 @@ export const isSuperAdmin = (s: PermissionSubject | null | undefined) =>
 export const canClientSetup = (s: PermissionSubject | null | undefined) =>
   isSuperAdmin(s) || s?.platformRole === PlatformRoleName.CLIENT_SETUP;
 
+// ─── Visibility ───────────────────────────────────────────────────────────
+// What a role can SEE follows the payment flow (requisition → procurement → queue → batches), not the
+// hierarchy above: a poster can do more than procurement, but doesn't see batches. Exact role sets, so a
+// new role sees nothing until it is listed. Requesters keep their own requisitions and the form pick-lists.
+const COMPANY_VIEWERS: Role[] = [Role.VIEWER, Role.APPROVER, Role.PAYER, Role.ADMIN];
+
+function seenBy(subject: PermissionSubject | null | undefined, roles: Role[]): boolean {
+  if (!subject) return false;
+  return !!subject.isPlatformAdmin || (isRole(subject.role) && roles.includes(subject.role));
+}
+
+/** The payment queue, its comments and recurring payments. */
+export const canSeeQueue = (s: PermissionSubject | null | undefined) => seenBy(s, [...COMPANY_VIEWERS, Role.PROCUREMENT, Role.POSTER]);
+/** Batches, payouts and payment receipts. */
+export const canSeeBatches = (s: PermissionSubject | null | undefined) => seenBy(s, [...COMPANY_VIEWERS, Role.PROCUREMENT]);
+/** Full vendor register (bank details, exports). Others get names only, for pickers. */
+export const canSeeVendors = (s: PermissionSubject | null | undefined) => seenBy(s, [...COMPANY_VIEWERS, Role.PROCUREMENT, Role.POSTER]);
+/** Company-wide money and setup: reports, budgets, wallet, WHT ledger, team list, workspace settings. */
+export const canSeeCompany = (s: PermissionSubject | null | undefined) => seenBy(s, COMPANY_VIEWERS);
+
 export enum Capability {
   VIEW = 'view',
   REQUEST = 'request',
@@ -93,6 +113,10 @@ export enum Capability {
   INVOICE = 'invoice',
   SUPER_ADMIN = 'super_admin',
   CLIENT_SETUP = 'client_setup',
+  SEE_QUEUE = 'see_queue',
+  SEE_BATCHES = 'see_batches',
+  SEE_VENDORS = 'see_vendors',
+  SEE_COMPANY = 'see_company',
 }
 
 const CAPABILITY_CHECKS: Record<Capability, (s: PermissionSubject | null | undefined) => boolean> = {
@@ -106,6 +130,10 @@ const CAPABILITY_CHECKS: Record<Capability, (s: PermissionSubject | null | undef
   [Capability.INVOICE]: canInvoice,
   [Capability.SUPER_ADMIN]: isSuperAdmin,
   [Capability.CLIENT_SETUP]: canClientSetup,
+  [Capability.SEE_QUEUE]: canSeeQueue,
+  [Capability.SEE_BATCHES]: canSeeBatches,
+  [Capability.SEE_VENDORS]: canSeeVendors,
+  [Capability.SEE_COMPANY]: canSeeCompany,
 };
 
 export function hasCapability(subject: PermissionSubject | null | undefined, capability: Capability): boolean {
@@ -124,4 +152,8 @@ export const CAPABILITY_LABEL: Record<Capability, string> = {
   [Capability.INVOICE]: 'Biller access required',
   [Capability.SUPER_ADMIN]: 'Platform admin access required',
   [Capability.CLIENT_SETUP]: 'Client setup access required',
+  [Capability.SEE_QUEUE]: 'Your role does not have access to the queue',
+  [Capability.SEE_BATCHES]: 'Your role does not have access to batches',
+  [Capability.SEE_VENDORS]: 'Your role does not have access to the vendor register',
+  [Capability.SEE_COMPANY]: 'Your role does not have access to company-wide information',
 };

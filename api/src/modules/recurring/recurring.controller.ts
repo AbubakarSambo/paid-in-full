@@ -11,6 +11,7 @@ export class RecurringController {
   constructor(private readonly recurring: RecurringService) {}
 
   @Get()
+  @RequireCapability(Capability.SEE_QUEUE)
   @ApiOperation({ summary: 'List recurring payments (with next due date)' })
   list(@CurrentUser('workspaceId') workspaceId: string) {
     return this.recurring.list(workspaceId);

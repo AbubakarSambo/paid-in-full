@@ -41,6 +41,14 @@ export const canRequest = (role?: string | null) => atLeast(role, 'REQUESTER')
 export const canView = (role?: string | null) => rank(role) >= 0
 export const canInvoice = (role?: string | null, isBiller?: boolean) => !!isBiller || isAdmin(role)
 
+// Visibility follows the payment flow, not the hierarchy above (mirrors canSee* in the API).
+const sees = (role: string | null | undefined, roles: WorkspaceRole[]) => !!role && roles.includes(role.toUpperCase() as WorkspaceRole)
+const COMPANY_VIEWERS: WorkspaceRole[] = ['VIEWER', 'APPROVER', 'PAYER', 'ADMIN']
+export const canSeeCompany = (role?: string | null) => sees(role, COMPANY_VIEWERS)
+export const canSeeBatches = (role?: string | null) => sees(role, [...COMPANY_VIEWERS, 'PROCUREMENT'])
+export const canSeeQueue = (role?: string | null) => sees(role, [...COMPANY_VIEWERS, 'PROCUREMENT', 'POSTER'])
+export const canSeeVendors = canSeeQueue
+
 export type Capability = 'view' | 'request' | 'procure' | 'post' | 'approve' | 'pay' | 'admin' | 'invoice' | 'superAdmin' | 'clientSetup'
 
 export interface Capabilities {
@@ -55,6 +63,14 @@ export interface Capabilities {
   canPay: boolean
   isAdmin: boolean
   canInvoice: boolean
+  /** Payment queue and recurring payments. */
+  canSeeQueue: boolean
+  /** Batches, payouts and payment receipts. */
+  canSeeBatches: boolean
+  /** Vendor register and stock tabs (the requisition form's pickers work without it). */
+  canSeeVendors: boolean
+  /** Reports, budgets, wallet, team and workspace settings. */
+  canSeeCompany: boolean
   isSuperAdmin: boolean
   isClientSetup: boolean
   /** SUPER_ADMIN or CLIENT_SETUP. */
@@ -77,9 +93,35 @@ export function capabilitiesFor(role: string | null | undefined, isBiller = fals
     canPay: sa || canPay(r),
     isAdmin: sa || isAdmin(r),
     canInvoice: sa || canInvoice(r, isBiller),
+    canSeeQueue: sa || canSeeQueue(r),
+    canSeeBatches: sa || canSeeBatches(r),
+    canSeeVendors: sa || canSeeVendors(r),
+    canSeeCompany: sa || canSeeCompany(r),
     isSuperAdmin: sa,
     isClientSetup: platformRole === 'CLIENT_SETUP',
     isPlatformStaff: sa || platformRole === 'CLIENT_SETUP',
+  }
+}
+
+export type GatedTab = 'queue' | 'batches' | 'vendors' | 'stock' | 'reports' | 'budgets' | 'invoices' | 'users'
+
+/** Whether a tab is shown and can be opened by URL. Requisitions depends on the module toggle instead. */
+export function canOpenTab(c: Capabilities, tab: GatedTab): boolean {
+  switch (tab) {
+    case 'queue':
+      return c.canSeeQueue
+    case 'batches':
+      return c.canSeeBatches
+    case 'vendors':
+    case 'stock':
+      return c.canSeeVendors
+    case 'reports':
+      return c.canSeeCompany || c.canInvoice // billers get the Sales report only
+    case 'budgets':
+    case 'users':
+      return c.canSeeCompany
+    case 'invoices':
+      return c.canInvoice
   }
 }
 

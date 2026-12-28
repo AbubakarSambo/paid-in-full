@@ -1,9 +1,9 @@
-import { BadRequestException, Body, Controller, Get, Param, Patch, Put } from '@nestjs/common';
+import { BadRequestException, Body, Controller, ForbiddenException, Get, Param, Patch, Put } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { Allow, IsObject } from 'class-validator';
 import { Capability, CurrentUser, CurrentUserData, RequireCapability } from '../../common';
 import { AppConfigService } from './app-config.service';
-import { isAllowedAppConfigKey } from './app-config.keys';
+import { canReadAppConfigKey, isAllowedAppConfigKey } from './app-config.keys';
 
 class SetAppConfigDto {
   @Allow()
@@ -22,14 +22,16 @@ export class AppConfigController {
 
   @Get()
   @RequireCapability(Capability.VIEW)
-  getAll(@CurrentUser() user: CurrentUserData) {
-    return this.appConfig.getAll(user.workspaceId);
+  async getAll(@CurrentUser() user: CurrentUserData) {
+    const all = await this.appConfig.getAll(user.workspaceId);
+    return Object.fromEntries(Object.entries(all).filter(([key]) => canReadAppConfigKey(user, key)));
   }
 
   @Get(':key')
   @RequireCapability(Capability.VIEW)
   async getOne(@CurrentUser() user: CurrentUserData, @Param('key') key: string) {
     this.assertKey(key);
+    if (!canReadAppConfigKey(user, key)) throw new ForbiddenException('Your role does not have access to this setting');
     return { key, value: await this.appConfig.get(user.workspaceId, key) };
   }
 

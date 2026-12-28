@@ -10,6 +10,6 @@ export function useFinishSession() {
     setSession(session)
     if (session.needsOnboarding) navigate('/onboarding', { replace: true })
     else if (!session.workspace && session.user.platformRole) navigate('/super-admin', { replace: true })
-    else navigate(from && from.startsWith('/app') ? from : '/app/queue', { replace: true })
+    else navigate(from && from.startsWith('/app') ? from : '/app', { replace: true })
   }
 }

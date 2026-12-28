@@ -1,3 +1,5 @@
+import { PermissionSubject, canInvoice, canSeeCompany } from '../../common/permissions';
+
 /**
  * Allow-list for the generic per-workspace AppConfig endpoint (spec §4 app_config).
  * Exact keys plus a few prefixed families. Other features may add keys here (small additive edits).
@@ -37,6 +39,15 @@ export const APP_CONFIG_KEY_PATTERNS: RegExp[] = [
 
 export function isAllowedAppConfigKey(key: string): boolean {
   return (APP_CONFIG_KEYS as readonly string[]).includes(key) || APP_CONFIG_KEY_PATTERNS.some((re) => re.test(key));
+}
+
+/** Settings the screens of every role need (form rules, session timeout). */
+const BASIC_KEYS = ['requisitions_enabled', 'business_units_required', 'session_timeout_minutes', 'require_reauth_for_disbursement', 'industry'];
+
+/** Bank accounts, sheet links etc. are for roles with company-wide visibility; billers also read invoicing keys. */
+export function canReadAppConfigKey(user: PermissionSubject, key: string): boolean {
+  if (canSeeCompany(user) || BASIC_KEYS.includes(key)) return true;
+  return canInvoice(user) && /^(payment_account$|invoices?_|sweep_)/.test(key);
 }
 
 /** Defaults returned when a key has never been written. */
