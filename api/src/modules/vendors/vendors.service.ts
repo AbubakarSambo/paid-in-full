@@ -315,7 +315,7 @@ export class VendorsService {
     return { verified: true, vendor };
   }
 
-  /** Admin delete: hard-delete if the vendor was never used, otherwise deactivate (history stays intact). */
+  /** Poster and up: hard-delete if the vendor was never used, otherwise deactivate (history stays intact). */
   async remove(workspaceId: string, id: string, actor?: AuditActor) {
     const v = await this.findOne(workspaceId, id);
     const [q, b, r, rp] = await Promise.all([

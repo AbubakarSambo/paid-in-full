@@ -114,8 +114,8 @@ export class VendorsController {
   }
 
   @Delete(':id')
-  @RequireCapability(Capability.ADMIN)
-  @ApiOperation({ summary: 'Delete a vendor (admin; deactivates instead if it has history)' })
+  @RequireCapability(Capability.POST)
+  @ApiOperation({ summary: 'Delete a vendor (poster and up; deactivates instead if it has history)' })
   remove(@CurrentUser() user: CurrentUserData, @Param('id', ParseUUIDPipe) id: string) {
     return this.vendorsService.remove(user.workspaceId, id, user);
   }
