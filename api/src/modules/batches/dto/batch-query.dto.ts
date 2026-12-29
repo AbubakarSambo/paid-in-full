@@ -4,7 +4,7 @@ import { IsIn, IsOptional, IsString, MaxLength } from 'class-validator';
 export const BATCH_FILTERS = ['all', 'ready', 'paid', 'PENDING', 'PROCESSING', 'PARTIAL', 'SUCCESS', 'CANCELLED'] as const;
 
 export class BatchQueryDto {
-  @ApiPropertyOptional({ description: 'Text filter: batch ref, vendor, category or status' })
+  @ApiPropertyOptional({ description: 'Text search: vendor, line description, batch ref, category or status' })
   @IsOptional()
   @IsString()
   @MaxLength(100)
