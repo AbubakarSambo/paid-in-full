@@ -56,13 +56,13 @@ export function Logo({ className }: { className?: string }) {
 }
 
 export function Header() {
-  const { canSeeCompany } = usePermissions()
+  const { canSeeCompany, canSeeBalance } = usePermissions()
   return (
     <header className="sticky top-0 z-30 border-b border-border bg-background/95 backdrop-blur">
       <div className="mx-auto flex h-16 max-w-[1400px] items-center gap-2 px-4 sm:gap-3 md:px-6">
         <WorkspaceSwitcher />
         <div className="ml-auto flex items-center gap-1.5 sm:gap-2">
-          {canSeeCompany && <WalletPill />}
+          {canSeeBalance && <WalletPill />}
           <ActivityBell />
           {canSeeCompany && <TopUpButton />}
           <OverflowMenu />
@@ -223,23 +223,31 @@ function WalletPill() {
   const navigate = useNavigate()
   const { data: wallet, isLoading } = useWalletSummary()
   const { data: sheets } = useSheetsStatus()
+  const { canSeeCompany } = usePermissions()
   const unknown = !!ownWallet(wallet?.payoutProvider) && wallet?.providerBalance == null
-  const ready = wallet && !unknown ? num(wallet.readyToSend ?? wallet.balance) : null
+  const amount = wallet?.readyToSend ?? wallet?.balance
+  const ready = amount != null && !unknown ? num(amount) : null
   const syncLabel = sheets?.status ?? 'Not synced'
 
   return (
     <button
       type="button"
+      disabled={!canSeeCompany}
       onClick={() => navigate('/app/settings#wallet-health')}
-      title={sheets?.lastError ?? sheets?.lastMessage ?? `Sheets: ${syncLabel}`}
-      className="flex items-center gap-2 rounded-full border border-border bg-surface px-3 py-1.5 hover:border-gold/40"
+      title={canSeeCompany ? (sheets?.lastError ?? sheets?.lastMessage ?? `Sheets: ${syncLabel}`) : undefined}
+      className={cn('flex items-center gap-2 rounded-full border border-border bg-surface px-3 py-1.5', canSeeCompany && 'hover:border-gold/40')}
     >
       <Wallet size={15} className="hidden text-gold sm:block" />
       <div className="text-left leading-tight">
         <div className="hidden items-center gap-1 text-[10px] font-semibold uppercase tracking-wider text-text-dim md:flex">
-          Ready to send <span className="text-text-muted">·</span>
-          <span className={cn('inline-block h-1.5 w-1.5 rounded-full', SYNC_DOT[syncLabel] ?? 'bg-text-muted')} />
-          {syncLabel}
+          Ready to send
+          {canSeeCompany && (
+            <>
+              <span className="text-text-muted">·</span>
+              <span className={cn('inline-block h-1.5 w-1.5 rounded-full', SYNC_DOT[syncLabel] ?? 'bg-text-muted')} />
+              {syncLabel}
+            </>
+          )}
         </div>
         <div className="font-display text-sm font-bold tabular-nums text-foreground">{isLoading ? '…' : ready === null ? '—' : naira(ready)}</div>
       </div>
@@ -444,7 +452,7 @@ function OverflowMenu() {
   const qc = useQueryClient()
   const navigate = useNavigate()
   const logout = useAuthStore((s) => s.logout)
-  const { canPay, canSeeCompany, isPlatformStaff } = usePermissions()
+  const { canPay, canSeeBalance, isPlatformStaff } = usePermissions()
   const { theme, toggleTheme, setTourOpen, setWhatsNewOpen } = useShellUi()
 
   const reconcile = useMutation({
@@ -466,7 +474,7 @@ function OverflowMenu() {
     >
       {(close) => (
         <div>
-          {canSeeCompany && (
+          {canSeeBalance && (
             <MenuItem
               icon={<RefreshCw size={15} />}
               onClick={() => {

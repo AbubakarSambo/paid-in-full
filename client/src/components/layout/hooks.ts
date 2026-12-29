@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { workspaceShellApi, walletShellApi, sheetsShellApi } from '@/lib/api/shell'
 import { useAuthStore } from '@/stores/authStore'
+import { usePermissions } from '@/lib/permissions'
 import type { WalletSummary } from '@/types/shell'
 
 /** GET /workspace: profile + app-config driven settings (requisitions toggle, session timeout…). */
@@ -17,13 +18,16 @@ export function useWorkspaceConfig() {
 /** Wallet summary for the header pill. Falls back to /wallet/balance if /wallet changes shape or fails. */
 export function useWalletSummary() {
   const workspaceId = useAuthStore((s) => s.workspace?.id)
+  const { canSeeCompany, canSeeBalance } = usePermissions()
   return useQuery({
-    queryKey: ['wallet', 'summary', 'shell'],
-    enabled: !!workspaceId,
+    queryKey: ['wallet', 'summary', 'shell', canSeeCompany],
+    enabled: !!workspaceId && canSeeBalance,
     staleTime: 60_000,
     refetchInterval: 120_000,
     queryFn: async (): Promise<WalletSummary | null> => {
       try {
+        // Posters only have access to /wallet/balance.
+        if (!canSeeCompany) return await walletShellApi.balance()
         const s = await walletShellApi.summary()
         if (s && typeof s === 'object' && ('balance' in s || 'readyToSend' in s)) return s
       } catch {

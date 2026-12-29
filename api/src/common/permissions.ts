@@ -99,6 +99,8 @@ export const canSeeQueue = (s: PermissionSubject | null | undefined) => seenBy(s
 export const canSeeBatches = (s: PermissionSubject | null | undefined) => seenBy(s, [...COMPANY_VIEWERS, Role.PROCUREMENT, Role.POSTER]);
 /** Full vendor register (bank details, exports). Others get names only, for pickers. */
 export const canSeeVendors = (s: PermissionSubject | null | undefined) => seenBy(s, [...COMPANY_VIEWERS, Role.PROCUREMENT, Role.POSTER]);
+/** The header's ready-to-send figure. Posters get that number and nothing else from the wallet. */
+export const canSeeBalance = (s: PermissionSubject | null | undefined) => seenBy(s, [...COMPANY_VIEWERS, Role.POSTER]);
 /** Company-wide money and setup: reports, budgets, wallet, WHT ledger, team list, workspace settings. */
 export const canSeeCompany = (s: PermissionSubject | null | undefined) => seenBy(s, COMPANY_VIEWERS);
 
@@ -117,6 +119,7 @@ export enum Capability {
   SEE_BATCHES = 'see_batches',
   SEE_VENDORS = 'see_vendors',
   SEE_COMPANY = 'see_company',
+  SEE_BALANCE = 'see_balance',
 }
 
 const CAPABILITY_CHECKS: Record<Capability, (s: PermissionSubject | null | undefined) => boolean> = {
@@ -134,6 +137,7 @@ const CAPABILITY_CHECKS: Record<Capability, (s: PermissionSubject | null | undef
   [Capability.SEE_BATCHES]: canSeeBatches,
   [Capability.SEE_VENDORS]: canSeeVendors,
   [Capability.SEE_COMPANY]: canSeeCompany,
+  [Capability.SEE_BALANCE]: canSeeBalance,
 };
 
 export function hasCapability(subject: PermissionSubject | null | undefined, capability: Capability): boolean {
@@ -156,4 +160,5 @@ export const CAPABILITY_LABEL: Record<Capability, string> = {
   [Capability.SEE_BATCHES]: 'Your role does not have access to batches',
   [Capability.SEE_VENDORS]: 'Your role does not have access to the vendor register',
   [Capability.SEE_COMPANY]: 'Your role does not have access to company-wide information',
+  [Capability.SEE_BALANCE]: 'Your role does not have access to the wallet balance',
 };

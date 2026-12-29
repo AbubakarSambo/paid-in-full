@@ -45,7 +45,8 @@ const READS: [string, any, string[], Role[]][] = [
   ['vendor register', VendorsController, ['tags', 'missingInfo', 'exportCsv', 'exportPdf', 'findOne'], [...COMPANY, PROCUREMENT, POSTER]],
   ['budgets', BudgetsController, ['overview', 'variance', 'findAll'], COMPANY],
   ['reports', ReportsController, ['moneyOut', 'wht', 'moneyOutCsv', 'vendorDebt', 'spendByVendor', 'sales', 'exportCsv', 'exportPdf'], COMPANY],
-  ['wallet', WalletController, ['summary', 'getBalance', 'listLedger', 'listTopups'], COMPANY],
+  ['wallet', WalletController, ['summary', 'listLedger', 'listTopups'], COMPANY],
+  ['wallet balance', WalletController, ['getBalance'], [...COMPANY, POSTER]],
   ['WHT ledger', WhtController, ['listLedger'], COMPANY],
   ['settlement', SettlementController, ['findAll', 'findOne'], COMPANY],
   ['team', UsersController, ['list', 'listWorkspaceMembers'], COMPANY],
@@ -127,6 +128,13 @@ describe('role visibility', () => {
       expect(await run(POSTER, 0, 0)).toBe(true);
       expect(await run(PROCUREMENT, 0, 0)).toBe(true);
     });
+  });
+
+  it('gives posters the ready-to-send amount and nothing else', async () => {
+    const balance = { payoutProvider: 'monnify', providerBalance: null, balance: 900, readyToSend: 500, clearing: 400 };
+    const controller = new WalletController({ getDisplayBalance: async () => balance } as never);
+    expect(await controller.getBalance(user(POSTER))).toEqual({ readyToSend: 500 });
+    expect(await controller.getBalance(user(APPROVER))).toEqual(balance);
   });
 
   it('limits the activity feed to what the role can open', async () => {
