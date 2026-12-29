@@ -1,6 +1,6 @@
 import { SheetsService } from '../sheets/sheets.service';
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
-import { BatchItem, Prisma } from '@prisma/client';
+import { BatchItem, BatchPayoutStatus, Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditLogService } from '../platform/audit-log.service';
 import { AUDIT_ACTIONS, CurrentUserData } from '../../common';
@@ -85,16 +85,20 @@ export class BatchesService {
   // ─── List + KPIs ──────────────────────────────────────────────────────────
 
   async list(workspaceId: string, query: BatchQueryDto) {
-    const batches = await this.prisma.batch.findMany({
-      where: { workspaceId },
-      orderBy: { createdAt: 'desc' },
-      take: 500,
-      include: {
-        items: { select: { id: true, vendorName: true, total: true, paidAmount: true, payoutStatus: true } },
-      },
-    });
+    const newest = (where: Prisma.BatchWhereInput) =>
+      this.prisma.batch.findMany({
+        where,
+        orderBy: { createdAt: 'desc' },
+        take: 500,
+        include: {
+          items: { select: { id: true, date: true, vendorName: true, description: true, bundleLabel: true, total: true, paidAmount: true, payoutStatus: true } },
+        },
+      });
 
-    const summaries = batches.map(({ items, ...b }) => {
+    const q = query.search?.trim().toLowerCase();
+    const matches = (...values: (string | null)[]) => !!q && values.some((v) => v?.toLowerCase().includes(q));
+
+    const summarise = (batches: Awaited<ReturnType<typeof newest>>) => batches.map(({ items, ...b }) => {
       const active = items.filter((i) => i.payoutStatus !== 'CANCELLED');
       const paid = round2(items.reduce((s, i) => s + toNum(i.paidAmount), 0));
       const outstanding = round2(active.reduce((s, i) => s + outstandingOf(i.total, i.paidAmount), 0));
@@ -112,15 +116,41 @@ export class BatchesService {
         failedCount: active.filter((i) => i.payoutStatus === 'FAILED' || i.payoutStatus === 'REVERSED').length,
         vendors: [...new Set(items.map((i) => i.vendorName))],
         isReady: b.payoutStatus !== 'CANCELLED' && readyCount > 0,
+        matchedLines: items
+          .filter((i) => matches(i.vendorName, i.description, i.bundleLabel))
+          .map(({ id, date, vendorName, description, total, paidAmount, payoutStatus }) => ({
+            id,
+            date,
+            vendorName,
+            description,
+            total,
+            payoutStatus,
+            paid: toNum(paidAmount),
+            isPaid: outstandingOf(total, paidAmount) === 0,
+          })),
       };
     });
 
-    const q = query.search?.trim().toLowerCase();
-    const filtered = summaries.filter((b) => {
-      if (q) {
-        const hay = [b.batchRef, b.payCategoryName ?? '', b.payoutStatus, ...b.vendors].join(' ').toLowerCase();
-        if (!hay.includes(q)) return false;
-      }
+    const summaries = summarise(await newest({ workspaceId }));
+    // A search looks through every batch, not just the newest 500, so old payments can be traced.
+    let found = summaries;
+    if (q) {
+      const has = { contains: q, mode: 'insensitive' as const };
+      const statuses = Object.values(BatchPayoutStatus).filter((s) => s.toLowerCase().includes(q));
+      found = summarise(
+        await newest({
+          workspaceId,
+          OR: [
+            { batchRef: has },
+            { payCategoryName: has },
+            { payoutStatus: { in: statuses } },
+            { items: { some: { OR: [{ vendorName: has }, { description: has }, { bundleLabel: has }] } } },
+          ],
+        }),
+      );
+    }
+
+    const filtered = found.filter((b) => {
       switch (query.status ?? 'all') {
         case 'all':
           return true;

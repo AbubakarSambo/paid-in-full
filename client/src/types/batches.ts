@@ -40,6 +40,8 @@ export interface BatchSummary extends BatchBase {
   failedCount: number
   vendors: string[]
   isReady: boolean
+  /** Lines the search text was found in (vendor or description). Empty when not searching. */
+  matchedLines: Array<{ id: string; date: string; vendorName: string; description: string; total: Money; payoutStatus: BatchItemPayoutStatus; paid: number; isPaid: boolean }>
 }
 
 export interface BatchKpis {
