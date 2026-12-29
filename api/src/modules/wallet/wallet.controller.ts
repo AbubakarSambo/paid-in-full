@@ -2,6 +2,8 @@ import { Body, Controller, Delete, Get, Patch, Post, Query, Req } from '@nestjs/
 import { Request } from 'express';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Capability, CurrentUser, CurrentUserData, PaginationDto, RequireCapability } from '../../common';
+import { PermissionSubject, canSeeCompany } from '../../common/permissions';
+import { isOwnWallet } from '../nuvion/payout-provider';
 import { LinkReservedAccountDto, SetPayoutProviderDto, ConnectNuvionDto, ConnectMonnifyDto, ProvisionReservedAccountDto, RenameReservedAccountDto, TopUpDto, WalletLedgerQueryDto } from './dto';
 import { WalletService } from './wallet.service';
 
@@ -19,9 +21,13 @@ export class WalletController {
   }
 
   @Get('balance')
-  @RequireCapability(Capability.SEE_COMPANY)
-  getBalance(@CurrentUser('workspaceId') workspaceId: string) {
-    return this.walletService.getDisplayBalance(workspaceId);
+  @RequireCapability(Capability.SEE_BALANCE)
+  async getBalance(@CurrentUser() user: PermissionSubject & { workspaceId: string }) {
+    const balance = await this.walletService.getDisplayBalance(user.workspaceId);
+    if (canSeeCompany(user)) return balance;
+    // Amount only. Null when the company's own wallet can't be read, so it isn't shown as zero.
+    const unreadable = isOwnWallet(balance.payoutProvider) && balance.providerBalance === null;
+    return { readyToSend: unreadable ? null : balance.readyToSend };
   }
 
   @Get('providers')

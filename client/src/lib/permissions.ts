@@ -45,6 +45,7 @@ export const canInvoice = (role?: string | null, isBiller?: boolean) => !!isBill
 const sees = (role: string | null | undefined, roles: WorkspaceRole[]) => !!role && roles.includes(role.toUpperCase() as WorkspaceRole)
 const COMPANY_VIEWERS: WorkspaceRole[] = ['VIEWER', 'APPROVER', 'PAYER', 'ADMIN']
 export const canSeeCompany = (role?: string | null) => sees(role, COMPANY_VIEWERS)
+export const canSeeBalance = (role?: string | null) => sees(role, [...COMPANY_VIEWERS, 'POSTER'])
 export const canSeeBatches = (role?: string | null) => sees(role, [...COMPANY_VIEWERS, 'PROCUREMENT', 'POSTER'])
 export const canSeeQueue = (role?: string | null) => sees(role, [...COMPANY_VIEWERS, 'PROCUREMENT', 'POSTER'])
 export const canSeeVendors = canSeeQueue
@@ -71,6 +72,8 @@ export interface Capabilities {
   canSeeVendors: boolean
   /** Reports, budgets, wallet, team and workspace settings. */
   canSeeCompany: boolean
+  /** The header's ready-to-send amount. */
+  canSeeBalance: boolean
   isSuperAdmin: boolean
   isClientSetup: boolean
   /** SUPER_ADMIN or CLIENT_SETUP. */
@@ -97,6 +100,7 @@ export function capabilitiesFor(role: string | null | undefined, isBiller = fals
     canSeeBatches: sa || canSeeBatches(r),
     canSeeVendors: sa || canSeeVendors(r),
     canSeeCompany: sa || canSeeCompany(r),
+    canSeeBalance: sa || canSeeBalance(r),
     isSuperAdmin: sa,
     isClientSetup: platformRole === 'CLIENT_SETUP',
     isPlatformStaff: sa || platformRole === 'CLIENT_SETUP',
