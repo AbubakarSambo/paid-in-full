@@ -197,6 +197,23 @@ export function BatchCard({
         <BatchStatusPill status={batch.payoutStatus} />
         <ChevronDown size={18} className={cn('shrink-0 text-text-dim transition-transform', expanded && 'rotate-180')} />
       </button>
+      {!expanded && batch.matchedLines.length > 0 && (
+        <ul className="space-y-2 border-t border-border px-4 py-2">
+          {batch.matchedLines.slice(0, 5).map((l) => (
+            <li key={l.id} className="flex items-start gap-3 text-xs">
+              <div className="min-w-0 flex-1">
+                <p className="font-semibold text-foreground">{l.vendorName}</p>
+                <p className="break-words text-text-dim">
+                  {l.description} · {fmtDate(l.date)}
+                </p>
+              </div>
+              <span className="tabular-nums">{naira(l.total)}</span>
+              <LineStatusPill line={l} />
+            </li>
+          ))}
+          {batch.matchedLines.length > 5 && <li className="text-xs text-text-dim">+{batch.matchedLines.length - 5} more. Open the batch to see them.</li>}
+        </ul>
+      )}
       {cancelled && batch.cancelledReason && <p className="px-4 pb-2 text-xs text-text-dim">Cancelled: {batch.cancelledReason}</p>}
       <div className="border-t border-border px-4 py-2.5">{actions}</div>
       {expanded && <ExpandedBatch batchId={batch.id} perms={perms} onChanged={refresh} />}

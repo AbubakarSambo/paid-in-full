@@ -152,7 +152,7 @@ export default function BatchesPage() {
           <input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Filter by ref, vendor, category or status"
+            placeholder="Search vendor, item or batch ref"
             className="h-10 w-full rounded-xl border border-input bg-card pl-9 pr-3 text-[16px] focus:border-gold focus:outline-none sm:text-sm"
           />
         </div>
@@ -190,7 +190,7 @@ export default function BatchesPage() {
       {data && filter !== 'paid' && (
         data.batches.length ? (
           renderBatches(data.batches)
-        ) : (
+        ) : debounced && closed.length > 0 ? null : (
           <div className="rounded-2xl border border-dashed border-border py-12 text-center text-sm text-text-dim">
             {debounced || filter !== 'all' ? 'No batches match this filter.' : 'No open batches. Approve items in the Queue to create one.'}
           </div>
@@ -208,7 +208,7 @@ export default function BatchesPage() {
         </div>
       )}
       {data && filter === 'paid' && !data.paidBatches.length && (
-        <div className="rounded-2xl border border-dashed border-border py-12 text-center text-sm text-text-dim">No paid batches yet.</div>
+        <div className="rounded-2xl border border-dashed border-border py-12 text-center text-sm text-text-dim">{debounced ? 'No paid batches match this search.' : 'No paid batches yet.'}</div>
       )}
 
       {disburse && (
